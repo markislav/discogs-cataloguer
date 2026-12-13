@@ -39,17 +39,16 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    SecureField("API key", text: $settings.anthropicKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Model", text: $settings.model)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.callout.monospaced())
+                    Toggle("Use Claude when needed", isOn: $settings.useClaude)
+                    if settings.useClaude {
+                        SecureField("Claude API key", text: $settings.anthropicKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
                 } header: {
-                    Text("Claude")
+                    Text("Photo reading (optional)")
                 } footer: {
-                    Text("Photos are sent to the Claude API to read the item. Create a key in the Claude Console (Settings → API keys). Keys are stored in the iOS Keychain on this device only.")
+                    Text("Barcodes and text are read free on your phone. Only if that finds nothing, one Claude Haiku read of the photos is made, typically about $0.001 (0.1¢) per item. Without a key, you'll be asked to type the artist and title instead. The key is stored in the iOS Keychain on this device.")
                 }
 
                 Section {

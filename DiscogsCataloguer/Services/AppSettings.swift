@@ -8,7 +8,8 @@ final class AppSettings {
     var discogsToken: String { didSet { Keychain.set(discogsToken, for: "discogs"); if oldValue != discogsToken { username = "" } } }
     var username: String { didSet { defaults.set(username, forKey: "discogsUsername") } }
     var defaultFolderId: Int { didSet { defaults.set(defaultFolderId, forKey: "defaultFolderId") } }
-    var model: String { didSet { defaults.set(model, forKey: "claudeModel") } }
+    /// Use one Claude read (~0.1¢) when the free barcode/text pass can't find the item.
+    var useClaude: Bool { didSet { defaults.set(useClaude, forKey: "useClaude") } }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
 
@@ -18,11 +19,16 @@ final class AppSettings {
         username = UserDefaults.standard.string(forKey: "discogsUsername") ?? ""
         let folder = UserDefaults.standard.integer(forKey: "defaultFolderId")
         defaultFolderId = folder == 0 ? 1 : folder
-        model = UserDefaults.standard.string(forKey: "claudeModel") ?? AnthropicClient.defaultModel
+        useClaude = UserDefaults.standard.object(forKey: "useClaude") as? Bool ?? true
     }
 
-    var isConfigured: Bool { !anthropicKey.isEmpty && !discogsToken.isEmpty && !username.isEmpty }
+    /// Only Discogs is required; Claude is an optional fallback.
+    var isConfigured: Bool { !discogsToken.isEmpty && !username.isEmpty }
 
-    func claude() -> AnthropicClient { AnthropicClient(apiKey: anthropicKey, model: model) }
+    /// Nil when Claude is switched off or has no key: identification is then entirely free.
+    func photoReader() -> PhotoReading? {
+        guard useClaude, !anthropicKey.isEmpty else { return nil }
+        return ClaudePhotoReader(client: AnthropicClient(apiKey: anthropicKey))
+    }
     func discogs() -> DiscogsClient { DiscogsClient(token: discogsToken, userAgent: "DiscogsCataloguer/1.0 (iOS)") }
 }

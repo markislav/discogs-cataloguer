@@ -1,0 +1,129 @@
+import Foundation
+
+public enum MediaFormat: String, CaseIterable, Identifiable, Sendable {
+    case auto = "Any", vinyl = "Vinyl", cd = "CD", cassette = "Cassette", dvd = "DVD"
+    public var id: String { rawValue }
+    /// Discogs format name, or nil for "any".
+    public var discogsName: String? { self == .auto ? nil : rawValue }
+}
+
+/// Everything known about the physical item, from on-device reading, an optional
+/// Claude photo read, the owner's answers and manual entry.
+public struct Evidence: Sendable, Equatable {
+    public var format: MediaFormat = .auto
+    public var barcodes: [String] = []        // digits only
+    public var ocrText: String = ""           // all text the phone recognised, joined
+    public var artist: String?
+    public var title: String?
+    public var label: String?
+    public var catnos: [String] = []
+    public var matrix: [String] = []          // runout / matrix etchings
+    public var country: String?               // Discogs country name, e.g. "UK"
+    public var year: String?
+    /// Owner's answers to "which X is on your copy?" questions.
+    public var constraints: [Constraint] = []
+    /// Attributes the owner couldn't answer, so we don't ask again.
+    public var skipped: Set<Attribute> = []
+    public var runoutSkipped = false
+
+    public init(format: MediaFormat = .auto, barcodes: [String] = [], ocrText: String = "") {
+        self.format = format
+        self.barcodes = barcodes.map(Norm.digits).filter { $0.count >= 6 }
+        self.ocrText = ocrText
+    }
+
+    /// Merge in facts read from photos (by Claude or typed by the owner). Existing values win.
+    public mutating func merge(_ f: ItemFacts) {
+        artist = artist ?? f.artist.nonEmpty
+        title = title ?? f.title.nonEmpty
+        label = label ?? f.label.nonEmpty
+        country = country ?? f.country.nonEmpty
+        year = year ?? f.year.nonEmpty
+        catnos = Array(Set(catnos + f.catalogNumbers.filter { !$0.isEmpty }))
+        barcodes = Array(Set(barcodes + f.barcodes.map(Norm.digits).filter { $0.count >= 6 }))
+        matrix = Array(Set(matrix + f.matrix.filter { !$0.isEmpty }))
+        if format == .auto, let fmt = MediaFormat(rawValue: f.format) { format = fmt }
+    }
+}
+
+public enum Attribute: String, Sendable, Hashable, CaseIterable {
+    case country, catno, label, year
+}
+
+public struct Constraint: Sendable, Equatable {
+    public let attribute: Attribute
+    public let value: String
+    public init(_ attribute: Attribute, _ value: String) { self.attribute = attribute; self.value = value }
+}
+
+/// Facts extracted from photos (Claude's structured output, or manual entry).
+public struct ItemFacts: Sendable, Equatable {
+    public var artist = "", title = "", label = "", country = "", year = "", format = ""
+    public var catalogNumbers: [String] = []
+    public var barcodes: [String] = []
+    public var matrix: [String] = []
+    public init(artist: String = "", title: String = "", label: String = "", catalogNumbers: [String] = [],
+                barcodes: [String] = [], matrix: [String] = [], country: String = "", year: String = "", format: String = "") {
+        self.artist = artist; self.title = title; self.label = label; self.catalogNumbers = catalogNumbers
+        self.barcodes = barcodes; self.matrix = matrix; self.country = country; self.year = year; self.format = format
+    }
+}
+
+/// One Discogs release that might be the item.
+public struct Candidate: Identifiable, Sendable, Equatable {
+    public let id: Int
+    public let title: String               // "Artist - Title"
+    public let country: String
+    public let year: String
+    public let formats: [String]           // ["Vinyl", "LP", "Album", "Reissue"]
+    public let labels: [String]
+    public let catnos: [String]
+    /// Barcode and other identifier values (Discogs search includes matrix/runout text here).
+    public var identifiers: [String]
+    public let thumbURL: URL?
+    public var score: Double = 0
+    public var reasons: [String] = []
+
+    public var formatLine: String { formats.joined(separator: ", ") }
+    public var webURL: URL { URL(string: "https://www.discogs.com/release/\(id)")! }
+
+    public init(id: Int, title: String, country: String, year: String, formats: [String], labels: [String],
+                catnos: [String], identifiers: [String], thumbURL: URL? = nil) {
+        self.id = id; self.title = title; self.country = country; self.year = year; self.formats = formats
+        self.labels = labels; self.catnos = catnos; self.identifiers = identifiers; self.thumbURL = thumbURL
+    }
+
+    func value(of a: Attribute) -> String {
+        switch a {
+        case .country: return country
+        case .catno: return catnos.first ?? ""
+        case .label: return labels.first ?? ""
+        case .year: return year
+        }
+    }
+}
+
+public struct Question: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        case choose(Attribute, options: [String])
+        case runout
+    }
+    public let kind: Kind
+    public let text: String
+    public let reason: String
+}
+
+enum Norm {
+    /// Uppercase letters and digits only: "SHVL-804 a" -> "SHVL804A".
+    static func key(_ s: String) -> String {
+        String(s.uppercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && $0.isASCII })
+    }
+    static func digits(_ s: String) -> String { String(s.filter(\.isNumber)) }
+}
+
+extension String {
+    var nonEmpty: String? {
+        let t = trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+}

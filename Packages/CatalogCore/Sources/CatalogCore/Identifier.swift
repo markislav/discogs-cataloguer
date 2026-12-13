@@ -1,0 +1,159 @@
+import Foundation
+
+/// The Discogs calls identification needs (stubbed in tests).
+public protocol DiscogsSearching: Sendable {
+    func searchCandidates(_ params: [String: String]) async throws -> [Candidate]
+    func identifierValues(_ releaseId: Int) async throws -> [String]
+}
+
+extension DiscogsClient: DiscogsSearching {}
+
+public enum IdentifyStep: Sendable, Equatable {
+    /// Ranked candidates. `confident` when the leader clearly wins; otherwise `question`
+    /// (if any) is the one thing to ask, and the owner can also just pick from the list.
+    case candidates(ranked: [Candidate], confident: Bool, question: Question?)
+    /// Nothing found: ask the owner to type artist / title / catalogue number.
+    case needDetails
+}
+
+/// Cheapest-first identification:
+/// 1. barcode + phone-recognised text → Discogs search → local scoring (free)
+/// 2. only if that fails: one optional Claude photo read (~$0.001), then the same matching
+/// 3. questions are chosen by code from the differences between the remaining pressings.
+public actor Identifier {
+    private let discogs: DiscogsSearching
+    private let reader: PhotoReading?
+    public private(set) var evidence = Evidence()
+    public private(set) var ranked: [Candidate] = []
+    /// Dollars spent on Claude for this item.
+    public private(set) var aiCost: Double = 0
+    public private(set) var usedAI = false
+    private var pool: [Int: Candidate] = [:]
+    private var detailsFetched: Set<Int> = []
+
+    public init(discogs: DiscogsSearching, reader: PhotoReading?) {
+        self.discogs = discogs
+        self.reader = reader
+    }
+
+    /// `onDevice` holds the barcodes and text the phone recognised. `photos` are only sent to
+    /// Claude when the free pass isn't confident and a reader is configured.
+    public func start(onDevice: Evidence, photos: [PhotoInput]) async throws -> IdentifyStep {
+        evidence = onDevice
+        pool = [:]
+        try await search()
+        if Matcher.isConfident(ranked) { return step() }
+        if let reader, !photos.isEmpty {
+            let (facts, cost) = try await reader.read(photos, format: evidence.format)
+            aiCost += cost
+            usedAI = true
+            evidence.merge(facts)
+            try await search()
+        }
+        return step()
+    }
+
+    /// Owner typed details (no AI, or AI found nothing).
+    public func addDetails(_ facts: ItemFacts) async throws -> IdentifyStep {
+        evidence.merge(facts)
+        try await search()
+        return step()
+    }
+
+    /// Answer to a `.choose` question; nil value = "not sure".
+    public func answer(_ attribute: Attribute, value: String?) async throws -> IdentifyStep {
+        if let value {
+            if attribute == .country {
+                evidence.country = value
+                try await search()           // re-query text searches with the country filter
+            } else {
+                evidence.constraints.append(Constraint(attribute, value))
+            }
+        } else {
+            evidence.skipped.insert(attribute)
+        }
+        rerank()
+        return step()
+    }
+
+    /// Typed runout text, plus anything the phone read from a runout photo. Empty = "can't read it".
+    public func answerRunout(_ text: String, ocr: String = "") async throws -> IdentifyStep {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.isEmpty && ocr.isEmpty {
+            evidence.runoutSkipped = true
+        } else {
+            if !typed.isEmpty { evidence.matrix.append(typed) }
+            if !ocr.isEmpty { evidence.ocrText += "\n" + ocr }
+            // Make sure the contenders carry their full identifier lists (free Discogs calls).
+            for c in Matcher.contenders(ranked).prefix(10) where !detailsFetched.contains(c.id) {
+                detailsFetched.insert(c.id)
+                if let values = try? await discogs.identifierValues(c.id), var cand = pool[c.id] {
+                    cand.identifiers = Array(Set(cand.identifiers + values))
+                    pool[c.id] = cand
+                }
+            }
+        }
+        rerank()
+        return step()
+    }
+
+    // MARK: Internals
+
+    private func step() -> IdentifyStep {
+        if ranked.isEmpty { return .needDetails }
+        let confident = Matcher.isConfident(ranked)
+        return .candidates(ranked: Array(ranked.prefix(25)), confident: confident,
+                           question: confident ? nil : Matcher.nextQuestion(ranked, evidence: evidence))
+    }
+
+    private func rerank() {
+        ranked = Matcher.rank(Array(pool.values), evidence: evidence)
+    }
+
+    /// Most specific search first; stop at the first that returns anything.
+    private func search() async throws {
+        let e = evidence
+        let fmt = e.format.discogsName
+        var queries: [[String: String]] = []
+        for b in e.barcodes { queries.append(["barcode": b]) }
+        for c in e.catnos {
+            var q = ["catno": c]
+            if let l = e.label { q["label"] = l }
+            queries.append(q)
+            if e.label != nil { queries.append(["catno": c]) }
+        }
+        if let t = e.title {
+            var q = ["release_title": t]
+            if let a = e.artist { q["artist"] = a }
+            if let fmt { q["format"] = fmt }
+            if let c = e.country { q["country"] = c }
+            queries.append(q)
+            if e.country != nil { q["country"] = nil; queries.append(q) }
+        } else if let a = e.artist {
+            var q = ["artist": a]
+            if let fmt { q["format"] = fmt }
+            queries.append(q)
+        }
+
+        var found: [Candidate] = []
+        var seen = Set<[String: String]>()
+        for q in queries where !seen.contains(q) {
+            seen.insert(q)
+            found = try await discogs.searchCandidates(q)
+            if !found.isEmpty { break }
+        }
+        if !found.isEmpty {
+            // Keep identifiers we already fetched for releases seen before.
+            for c in found {
+                if let old = pool[c.id] {
+                    var merged = c
+                    merged.identifiers = Array(Set(c.identifiers + old.identifiers))
+                    pool[c.id] = merged
+                } else {
+                    pool[c.id] = c
+                }
+            }
+        }
+        rerank()
+    }
+}

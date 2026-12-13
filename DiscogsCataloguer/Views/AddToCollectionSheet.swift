@@ -6,7 +6,6 @@ import CatalogCore
 struct AddToCollectionSheet: View {
     let model: IdentifyViewModel
     let summary: ReleaseSummary
-    let confidence: String
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -21,7 +20,20 @@ struct AddToCollectionSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { ReleaseHeader(release: summary) }
+                Section {
+                    ReleaseHeader(release: summary)
+                    if model.ownedCopies > 0 {
+                        Label("You already have \(model.ownedCopies) cop\(model.ownedCopies == 1 ? "y" : "ies") of this release.",
+                              systemImage: "exclamationmark.circle")
+                            .foregroundStyle(.orange)
+                    }
+                    if !summary.identifiers.isEmpty {
+                        DisclosureGroup("Barcode & runout details") {
+                            ForEach(summary.identifiers, id: \.self) { Text($0).font(.caption.monospaced()) }
+                        }
+                    }
+                    Link("Open on Discogs", destination: summary.webURL).font(.footnote)
+                }
 
                 Section("Folder") {
                     if loading {
@@ -103,7 +115,7 @@ struct AddToCollectionSheet: View {
                 }
             }
             let folderName = folders.first { $0.id == folderId }?.name ?? "Uncategorized"
-            context.insert(CatalogEntry(release: summary.lite, folderName: folderName, instanceId: instance, confidence: confidence))
+            context.insert(CatalogEntry(release: summary.lite, folderName: folderName, instanceId: instance, confidence: model.usedAI ? "photo read" : "free"))
             model.settings.defaultFolderId = folderId
             model.markAdded(summary, folder: folderName + (fieldErrors.isEmpty ? "" : " (couldn't set: \(fieldErrors.joined(separator: ", ")))"))
             dismiss()

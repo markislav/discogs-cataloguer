@@ -99,18 +99,18 @@ public actor DiscogsClient {
 
     // MARK: Database
 
-    /// GET /database/search (type=release). Returns trimmed results for the model.
-    public func search(_ params: [String: String], page: Int = 1) async throws -> JSONValue {
+    /// GET /database/search (type=release), parsed into candidates.
+    public func searchCandidates(_ params: [String: String]) async throws -> [Candidate] {
         var q = params
-        q["type"] = q["type"] ?? "release"
-        q["per_page"] = "25"
-        q["page"] = String(page)
+        q["type"] = "release"
+        q["per_page"] = "50"
         let raw = try await request("GET", "/database/search", query: q)
-        let results = raw["results"]?.array ?? []
-        return [
-            "total_results": .num(raw["pagination"]?["items"]?.int),
-            "results": .array(results.map(Self.trimSearchResult)),
-        ]
+        return (raw["results"]?.array ?? []).compactMap(Self.candidate)
+    }
+
+    /// All identifier values (barcode, matrix/runout, …) of a release.
+    public func identifierValues(_ releaseId: Int) async throws -> [String] {
+        (try await rawRelease(releaseId))["identifiers"]?.array?.compactMap { $0["value"]?.string } ?? []
     }
 
     public func rawRelease(_ id: Int) async throws -> JSONValue {
@@ -120,39 +120,8 @@ public actor DiscogsClient {
         return r
     }
 
-    /// Release detail trimmed to the fields that distinguish pressings.
-    public func releaseForModel(_ id: Int) async throws -> JSONValue {
-        Self.trimRelease(try await rawRelease(id))
-    }
-
     public func releaseSummary(_ id: Int) async throws -> ReleaseSummary {
         Self.summary(try await rawRelease(id))
-    }
-
-    /// GET /masters/{id}/versions with optional format / country filters.
-    public func masterVersions(_ masterId: Int, format: String?, country: String?, page: Int = 1) async throws -> JSONValue {
-        var q: [String: String] = ["per_page": "100", "page": String(page)]
-        if let format { q["format"] = format }
-        if let country { q["country"] = country }
-        let raw = try await request("GET", "/masters/\(masterId)/versions", query: q)
-        let versions = (raw["versions"]?.array ?? []).map { v -> JSONValue in
-            [
-                "release_id": .num(v["id"]?.int),
-                "title": .str(v["title"]?.string),
-                "label": .str(v["label"]?.string),
-                "catno": .str(v["catno"]?.string),
-                "country": .str(v["country"]?.string),
-                "released": .str(v["released"]?.string),
-                "format": .str(v["format"]?.string),
-                "major_formats": .strs(v["major_formats"]?.stringArray ?? []),
-            ]
-        }
-        return [
-            "total_versions": .num(raw["pagination"]?["items"]?.int),
-            "page": .num(page),
-            "pages": .num(raw["pagination"]?["pages"]?.int),
-            "versions": .array(versions),
-        ]
     }
 
     // MARK: User / collection
@@ -204,62 +173,22 @@ public actor DiscogsClient {
                               query: ["value": value])
     }
 
-    // MARK: Trimming (pure, testable)
+    // MARK: Parsing (pure, testable)
 
-    static func trimSearchResult(_ r: JSONValue) -> JSONValue {
-        [
-            "release_id": .num(r["id"]?.int),
-            "master_id": .num(r["master_id"]?.int),
-            "title": .str(r["title"]?.string),
-            "country": .str(r["country"]?.string),
-            "year": .str(r["year"]?.string),
-            "format": .strs(r["format"]?.stringArray ?? []),
-            "label": JSONValue.strs(Array((r["label"]?.stringArray ?? []).prefix(4))),
-            "catno": .str(r["catno"]?.string),
-            "barcode": JSONValue.strs(Array((r["barcode"]?.stringArray ?? []).prefix(12))),
-        ]
-    }
-
-    static func trimRelease(_ r: JSONValue) -> JSONValue {
-        let artists = (r["artists"]?.array ?? []).compactMap { $0["name"]?.string }.joined(separator: ", ")
-        let labels: [JSONValue] = (r["labels"]?.array ?? []).map {
-            ["name": .str($0["name"]?.string), "catno": .str($0["catno"]?.string)]
-        }
-        let companies: [JSONValue] = (r["companies"]?.array ?? []).prefix(15).map {
-            ["role": .str($0["entity_type_name"]?.string), "name": .str($0["name"]?.string)]
-        }
-        let formats: [JSONValue] = (r["formats"]?.array ?? []).map {
-            ["name": .str($0["name"]?.string),
-             "qty": .str($0["qty"]?.string),
-             "descriptions": .strs($0["descriptions"]?.stringArray ?? []),
-             "text": .str($0["text"]?.string)]
-        }
-        let identifiers: [JSONValue] = (r["identifiers"]?.array ?? []).map {
-            ["type": .str($0["type"]?.string),
-             "value": .str($0["value"]?.string),
-             "description": .str($0["description"]?.string)]
-        }
-        let tracks: [JSONValue] = (r["tracklist"]?.array ?? []).prefix(40).map {
-            .string([$0["position"]?.string, $0["title"]?.string, $0["duration"]?.string]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "))
-        }
-        var notes = r["notes"]?.string ?? ""
-        if notes.count > 800 { notes = String(notes.prefix(800)) + "…" }
-        return [
-            "release_id": .num(r["id"]?.int),
-            "master_id": .num(r["master_id"]?.int),
-            "title": .str(r["title"]?.string),
-            "artists": .string(artists),
-            "country": .str(r["country"]?.string),
-            "released": .str(r["released"]?.string),
-            "labels": .array(labels),
-            "formats": .array(formats),
-            "identifiers": .array(identifiers),
-            "companies": .array(companies),
-            "tracklist": .array(tracks),
-            "notes": .string(notes),
-            "data_quality": .str(r["data_quality"]?.string),
-        ]
+    static func candidate(_ r: JSONValue) -> Candidate? {
+        guard let id = r["id"]?.int else { return nil }
+        let catnos = (r["catno"]?.string ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0.lowercased() != "none" }
+        return Candidate(id: id,
+                         title: r["title"]?.string ?? "",
+                         country: r["country"]?.string ?? "",
+                         year: r["year"]?.string ?? "",
+                         formats: r["format"]?.stringArray ?? [],
+                         labels: r["label"]?.stringArray ?? [],
+                         catnos: catnos,
+                         identifiers: r["barcode"]?.stringArray ?? [],
+                         thumbURL: r["thumb"]?.string.flatMap { $0.isEmpty ? nil : URL(string: $0) })
     }
 
     static func summary(_ r: JSONValue) -> ReleaseSummary {

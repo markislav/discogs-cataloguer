@@ -5,7 +5,6 @@ struct ScanView: View {
     @Environment(AppSettings.self) private var settings
     @State private var photos: [CapturedPhoto] = []
     @State private var format: MediaFormat = .auto
-    @State private var notes = ""
     @State private var captureRequest: String?
     @State private var session: IdentifyViewModel?
 
@@ -14,7 +13,7 @@ struct ScanView: View {
             Form {
                 if !settings.isConfigured {
                     Section {
-                        Label("Add your Claude API key and Discogs token in Settings first.", systemImage: "exclamationmark.triangle")
+                        Label("Connect your Discogs account in Settings first.", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
                 }
@@ -50,12 +49,7 @@ struct ScanView: View {
                 } header: {
                     Text("Photos")
                 } footer: {
-                    Text("Front and back are usually enough to find the release; label, runout and barcode shots pin down the exact pressing.")
-                }
-
-                Section("Anything you already know (optional)") {
-                    TextField("e.g. bought in Japan, red vinyl, has obi", text: $notes, axis: .vertical)
-                        .lineLimit(1...4)
+                    Text("A sharp barcode or back cover is usually enough, and is read free on your phone. Label and runout shots help pin down the exact pressing.")
                 }
 
                 Section {
@@ -85,14 +79,12 @@ struct ScanView: View {
     private func startIdentification() {
         let model = IdentifyViewModel(settings: settings)
         session = model
-        let snapshot = photos, fmt = format, text = notes
-        Task { await model.start(photos: snapshot, format: fmt, notes: text) }
+        model.start(photos: photos, format: format)
     }
 
     private func reset() {
         session = nil
         photos = []
-        notes = ""
         format = .auto
     }
 }

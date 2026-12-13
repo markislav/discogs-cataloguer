@@ -4,53 +4,51 @@ import CatalogCore
 struct IdentifyView: View {
     @Bindable var model: IdentifyViewModel
     var onFinished: () -> Void
-    @State private var showAddSheet = false
+    @State private var showDetailsForm = false
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    ActivityLog(lines: model.log)
-                    stageView
-                        .id("stage")
-                }
-                .padding()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                stageView
+                CostFooter(usedAI: model.usedAI, cost: model.aiCost)
             }
-            .onChange(of: model.log.count) { withAnimation { proxy.scrollTo("stage", anchor: .bottom) } }
+            .padding()
         }
-        .navigationTitle("Identifying")
+        .navigationTitle("Identify")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if model.isWorking {
-                Button("Stop") { model.cancel() }
-            }
+            if model.isWorking { Button("Stop") { model.cancel() } }
         }
-        .sheet(isPresented: $showAddSheet) {
-            if case .result(let ident, let summary) = model.stage {
-                AddToCollectionSheet(model: model, summary: summary, confidence: ident.confidence.rawValue)
-            }
+        .sheet(item: $model.selected) { summary in
+            AddToCollectionSheet(model: model, summary: summary)
         }
     }
 
     @ViewBuilder private var stageView: some View {
         switch model.stage {
-        case .working:
+        case .working(let message):
             HStack(spacing: 12) {
                 ProgressView()
-                Text("Working…").foregroundStyle(.secondary)
+                Text(message).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity)
             .padding()
 
-        case .question(let q):
-            QuestionCard(question: q) { text, photos in model.answer(text, photos: photos) }
+        case .needDetails:
+            DetailsForm(intro: "Couldn't find this from the photos. Type what's printed on the sleeve or spine.") { a, t, c in
+                model.submitDetails(artist: a, title: t, catno: c)
+            }
 
-        case .result(let ident, let summary):
-            ResultCard(identification: ident, release: summary, ownedCopies: model.ownedCopies,
-                       alternatives: model.alternativeSummaries,
-                       onAdd: { showAddSheet = true },
-                       onReject: { feedback, photos in model.reject(feedback, photos: photos) },
-                       onChoose: { model.choose(alternative: $0) })
+        case let .candidates(ranked, confident, question):
+            if showDetailsForm {
+                DetailsForm(intro: "Add what's printed on the item to search again.") { a, t, c in
+                    showDetailsForm = false
+                    model.submitDetails(artist: a, title: t, catno: c)
+                }
+            } else {
+                CandidatesView(ranked: ranked, confident: confident, question: question, model: model,
+                               onNoneOfThese: { showDetailsForm = true })
+            }
 
         case .added(let summary, let folder):
             VStack(spacing: 12) {
@@ -59,8 +57,7 @@ struct IdentifyView: View {
                 Text("\(summary.artists) – \(summary.title)\nFolder: \(folder)")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Link("View on Discogs", destination: summary.webURL)
-                Button("Catalogue another item", action: onFinished)
-                    .buttonStyle(.borderedProminent)
+                Button("Catalogue another item", action: onFinished).buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity)
             .padding()
@@ -74,97 +71,128 @@ struct IdentifyView: View {
     }
 }
 
-// MARK: - Activity log
+// MARK: - Candidates
 
-struct ActivityLog: View {
-    let lines: [IdentifyViewModel.LogLine]
+struct CandidatesView: View {
+    let ranked: [Candidate]
+    let confident: Bool
+    let question: Question?
+    let model: IdentifyViewModel
+    var onNoneOfThese: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(lines) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: icon(line.kind)).foregroundStyle(color(line.kind)).frame(width: 18)
-                    Text(line.text)
-                        .font(line.kind == .lookup ? .caption.monospaced() : .callout)
-                        .foregroundStyle(line.kind == .lookup ? .secondary : .primary)
+        VStack(alignment: .leading, spacing: 14) {
+            if confident, let top = ranked.first {
+                Label("Match found", systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.green)
+                CandidateRow(candidate: top, prominent: true) { Task { await model.select(top) } }
+                Button {
+                    Task { await model.select(top) }
+                } label: {
+                    Label("Review & add", systemImage: "plus.circle.fill").frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                if ranked.count > 1 {
+                    DisclosureGroup("Other pressings (\(ranked.count - 1))") {
+                        list(Array(ranked.dropFirst()))
+                    }
+                }
+            } else {
+                Text(ranked.count == 1 ? "1 possible release" : "\(ranked.count) possible pressings")
+                    .font(.headline)
+                if let question { QuestionCard(question: question, model: model) }
+                Text("Or tap the one that matches your copy:").font(.subheadline).foregroundStyle(.secondary)
+                list(ranked)
             }
+            Button("None of these", action: onNoneOfThese).font(.footnote)
         }
     }
 
-    private func icon(_ k: IdentifyViewModel.LogLine.Kind) -> String {
-        switch k {
-        case .note: return "sparkles"
-        case .lookup: return "magnifyingglass"
-        case .warning: return "exclamationmark.triangle"
-        case .user: return "person.fill"
-        }
-    }
-
-    private func color(_ k: IdentifyViewModel.LogLine.Kind) -> Color {
-        switch k {
-        case .note: return .purple
-        case .lookup: return .secondary
-        case .warning: return .orange
-        case .user: return .blue
+    private func list(_ items: [Candidate]) -> some View {
+        VStack(spacing: 8) {
+            ForEach(items) { c in
+                CandidateRow(candidate: c, prominent: false) { Task { await model.select(c) } }
+            }
         }
     }
 }
 
-// MARK: - Follow-up question
+struct CandidateRow: View {
+    let candidate: Candidate
+    let prominent: Bool
+    var onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(alignment: .top, spacing: 12) {
+                AsyncImage(url: candidate.thumbURL) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+                        .overlay(Image(systemName: "opticaldisc").foregroundStyle(.secondary))
+                }
+                .frame(width: prominent ? 84 : 52, height: prominent ? 84 : 52)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(candidate.title).font(prominent ? .headline : .subheadline).lineLimit(2)
+                    Text([candidate.labels.first, candidate.catnos.first].compactMap { $0 }.joined(separator: " – "))
+                        .font(.caption)
+                    Text([candidate.country, candidate.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(candidate.formatLine).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    if !candidate.reasons.isEmpty {
+                        Text(candidate.reasons.joined(separator: " · ")).font(.caption2).foregroundStyle(.green)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }
+            .padding(10)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Question
 
 struct QuestionCard: View {
-    let question: FollowUpQuestion
-    var onSend: (String, [CapturedPhoto]) -> Void
-
-    @State private var text = ""
+    let question: Question
+    let model: IdentifyViewModel
+    @State private var runout = ""
     @State private var photos: [CapturedPhoto] = []
     @State private var captureRequest: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Question", systemImage: "questionmark.bubble.fill").font(.caption.bold()).foregroundStyle(.blue)
-            Text(question.question).font(.headline)
-            if !question.reason.isEmpty {
-                Text(question.reason).font(.subheadline).foregroundStyle(.secondary)
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Quick question", systemImage: "questionmark.bubble.fill").font(.caption.bold()).foregroundStyle(.blue)
+            Text(question.text).font(.headline)
+            Text(question.reason).font(.subheadline).foregroundStyle(.secondary)
 
-            if !question.suggestedAnswers.isEmpty {
+            switch question.kind {
+            case let .choose(attribute, options):
                 FlowLayout(spacing: 8) {
-                    ForEach(question.suggestedAnswers, id: \.self) { answer in
-                        Button(answer) { onSend(answer, photos) }
-                            .buttonStyle(.bordered)
+                    ForEach(options, id: \.self) { option in
+                        Button(option) { model.answer(attribute, option) }.buttonStyle(.bordered)
                     }
+                    Button("Not sure") { model.answer(attribute, nil) }.buttonStyle(.borderless)
                 }
-            }
-
-            if question.wantsPhoto {
-                Button {
-                    captureRequest = question.photoHint ?? "Requested photo"
-                } label: {
-                    Label(question.photoHint ?? "Add a photo", systemImage: "camera")
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            if !photos.isEmpty { PhotoStrip(photos: $photos) }
-
-            HStack {
-                TextField("Type an answer", text: $text, axis: .vertical)
+            case .runout:
+                TextField("e.g. SHDW 411 A-3U", text: $runout)
                     .textFieldStyle(.roundedBorder)
-                if !question.wantsPhoto {
-                    Button { captureRequest = "Extra photo" } label: { Image(systemName: "camera") }
-                        .accessibilityLabel("Attach photo")
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                if !photos.isEmpty { PhotoStrip(photos: $photos) }
+                HStack {
+                    Button { captureRequest = "Runout close-up" } label: { Label("Photo instead", systemImage: "camera") }
+                    Spacer()
+                    Button("Can't read it") { model.answerRunout("", photos: []) }.buttonStyle(.borderless)
+                    Button("Check") { model.answerRunout(runout, photos: photos) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(runout.trimmingCharacters(in: .whitespaces).isEmpty && photos.isEmpty)
                 }
-                Button {
-                    onSend(text.trimmingCharacters(in: .whitespacesAndNewlines), photos)
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2)
-                }
-                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty && photos.isEmpty)
-                .accessibilityLabel("Send answer")
             }
-            Button("I don't know") { onSend("I don't know / can't tell.", photos) }
-                .font(.footnote)
         }
         .padding()
         .background(.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
@@ -172,103 +200,47 @@ struct QuestionCard: View {
     }
 }
 
-// MARK: - Result
+// MARK: - Manual details
 
-struct ResultCard: View {
-    let identification: Identification
-    let release: ReleaseSummary
-    let ownedCopies: Int
-    let alternatives: [Int: ReleaseSummary]
-    var onAdd: () -> Void
-    var onReject: (String, [CapturedPhoto]) -> Void
-    var onChoose: (Int) -> Void
-
-    @State private var rejecting = false
-    @State private var feedback = ""
-    @State private var photos: [CapturedPhoto] = []
-    @State private var captureRequest: String?
+struct DetailsForm: View {
+    let intro: String
+    var onSubmit: (String, String, String) -> Void
+    @State private var artist = ""
+    @State private var title = ""
+    @State private var catno = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ReleaseHeader(release: release)
-            ConfidenceBadge(confidence: identification.confidence)
-            if !identification.summary.isEmpty { Text(identification.summary) }
-
-            if !identification.matchedEvidence.isEmpty {
-                BulletList(title: "Matched", items: identification.matchedEvidence, icon: "checkmark", tint: .green)
-            }
-            if !identification.unresolved.isEmpty {
-                BulletList(title: "Not confirmed", items: identification.unresolved, icon: "questionmark", tint: .orange)
-            }
-            if !release.identifiers.isEmpty {
-                DisclosureGroup("Discogs identifiers for this release") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(release.identifiers, id: \.self) { Text($0).font(.caption.monospaced()) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            if ownedCopies > 0 {
-                Label("You already have \(ownedCopies) cop\(ownedCopies == 1 ? "y" : "ies") of this release.",
-                      systemImage: "exclamationmark.circle")
-                    .foregroundStyle(.orange)
-            }
-
-            Button(action: onAdd) {
-                Label("Add to Discogs", systemImage: "plus.circle.fill").frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(intro).font(.subheadline)
+            TextField("Artist", text: $artist).textFieldStyle(.roundedBorder)
+            TextField("Title", text: $title).textFieldStyle(.roundedBorder)
+            TextField("Catalogue number (spine, back or label)", text: $catno)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            Button("Search Discogs") {
+                onSubmit(artist.trimmingCharacters(in: .whitespaces), title.trimmingCharacters(in: .whitespaces),
+                         catno.trimmingCharacters(in: .whitespaces))
             }
             .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-
-            Link("Open release on Discogs", destination: release.webURL).font(.footnote)
-
-            if !identification.alternatives.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Other candidates").font(.subheadline.bold())
-                    ForEach(identification.alternatives) { alt in
-                        Button { onChoose(alt.releaseId) } label: {
-                            HStack(alignment: .top) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    if let s = alternatives[alt.releaseId] {
-                                        Text("\(s.labels.first ?? "") · \(s.country ?? "?") · \(s.year.map(String.init) ?? "?")")
-                                            .font(.callout)
-                                    } else {
-                                        Text("Release \(alt.releaseId)").font(.callout)
-                                    }
-                                    Text(alt.reason).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(alternatives[alt.releaseId] == nil)
-                    }
-                }
-            }
-
-            Divider()
-            if rejecting {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("What's different?").font(.subheadline.bold())
-                    TextField("e.g. my copy says Made in Germany, runout ends -2", text: $feedback, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                    if !photos.isEmpty { PhotoStrip(photos: $photos) }
-                    HStack {
-                        Button { captureRequest = "Extra photo" } label: { Label("Add photo", systemImage: "camera") }
-                        Spacer()
-                        Button("Keep looking") { onReject(feedback, photos) }.buttonStyle(.bordered)
-                    }
-                }
-            } else {
-                Button("Not this pressing…") { rejecting = true }
-            }
+            .disabled(title.isEmpty && catno.isEmpty && artist.isEmpty)
         }
-        .padding()
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
-        .photoSourcePicker(request: $captureRequest) { photos.append($0) }
     }
 }
+
+struct CostFooter: View {
+    let usedAI: Bool
+    let cost: Double
+
+    var body: some View {
+        Text(usedAI ? String(format: "Claude photo read: $%.4f", cost) : "Cost: free (barcode and text read on your phone)")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
+}
+
+// MARK: - Shared pieces
 
 struct ReleaseHeader: View {
     let release: ReleaseSummary
@@ -291,39 +263,6 @@ struct ReleaseHeader: View {
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(release.labels, id: \.self) { Text($0).font(.caption) }
                 ForEach(release.formats, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-            }
-        }
-    }
-}
-
-struct ConfidenceBadge: View {
-    let confidence: Identification.Confidence
-
-    var body: some View {
-        let (text, color): (String, Color) = switch confidence {
-        case .high: ("High confidence", .green)
-        case .medium: ("Medium confidence", .orange)
-        case .low: ("Low confidence – check before adding", .red)
-        }
-        Text(text)
-            .font(.caption.bold())
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(color.opacity(0.15), in: Capsule())
-            .foregroundStyle(color)
-    }
-}
-
-struct BulletList: View {
-    let title: String
-    let items: [String]
-    let icon: String
-    let tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline.bold())
-            ForEach(items, id: \.self) { item in
-                Label { Text(item).font(.callout) } icon: { Image(systemName: icon).foregroundStyle(tint) }
             }
         }
     }

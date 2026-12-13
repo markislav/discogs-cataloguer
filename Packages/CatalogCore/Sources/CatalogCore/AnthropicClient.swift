@@ -24,7 +24,8 @@ public enum AnthropicError: LocalizedError, Equatable {
 
 /// Raw-HTTP client for the Claude Messages API (there is no official Swift SDK).
 public struct AnthropicClient: Sendable {
-    public static let defaultModel = "claude-opus-5-5"
+    /// Cheapest current model; it only has to read text off photos.
+    public static let defaultModel = "claude-haiku-5-5"
 
     public var apiKey: String
     public var model: String
@@ -45,21 +46,22 @@ public struct AnthropicClient: Sendable {
     }
 
     /// POST /v1/messages. `body` must not contain `model`; it is added here.
-    /// Server-side refusal fallbacks are enabled (`fallbacks: "default"`), so a safety
-    /// decline on the primary model is retried on a suitable fallback model inside the same call.
+    /// On models that support it, server-side refusal fallbacks are enabled (`fallbacks: "default"`).
+    /// Claude Haiku has no server-side fallback, so a refusal there surfaces as `.refusal`.
     public func createMessage(_ body: [String: JSONValue]) async throws -> JSONValue {
         guard !apiKey.isEmpty else { throw AnthropicError.missingAPIKey }
 
         var payload = body
         payload["model"] = .string(model)
-        payload["fallbacks"] = "default"
+        let fallbacks = !model.hasPrefix("claude-haiku")
+        if fallbacks { payload["fallbacks"] = "default" }
 
         var request = URLRequest(url: baseURL.appendingPathComponent("v1/messages"))
         request.httpMethod = "POST"
         request.timeoutInterval = 600
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
+        if fallbacks { request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta") }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.httpBody = try JSONValue.object(payload).data()
 
