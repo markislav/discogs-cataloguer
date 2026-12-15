@@ -21,6 +21,10 @@ public struct DiscogsFolder: Identifiable, Hashable, Codable, Sendable {
     public let id: Int
     public let name: String
     public let count: Int
+
+    public init(id: Int, name: String, count: Int) {
+        self.id = id; self.name = name; self.count = count
+    }
 }
 
 public struct DiscogsField: Identifiable, Hashable, Codable, Sendable {
@@ -29,6 +33,10 @@ public struct DiscogsField: Identifiable, Hashable, Codable, Sendable {
     public let type: String          // "dropdown" | "textarea"
     public let options: [String]
     public let isPublic: Bool
+
+    public init(id: Int, name: String, type: String, options: [String], isPublic: Bool) {
+        self.id = id; self.name = name; self.type = type; self.options = options; self.isPublic = isPublic
+    }
 }
 
 /// Compact release details used by the UI.
