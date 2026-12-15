@@ -34,6 +34,7 @@ public struct DiscogsField: Identifiable, Hashable, Codable, Sendable {
 /// Compact release details used by the UI.
 public struct ReleaseSummary: Identifiable, Hashable, Sendable {
     public let id: Int
+    public let masterId: Int?
     public let title: String
     public let artists: String
     public let year: Int?
@@ -126,6 +127,25 @@ public actor DiscogsClient {
 
     // MARK: User / collection
 
+    /// Every release in the user's collection (folder 0 = All) and wantlist, 100 per request.
+    /// `progress` gets (loaded, total).
+    public func library(username: String, progress: @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Library {
+        var items: [LibraryItem] = []
+        for (path, key, kind) in [("/users/\(username)/collection/folders/0/releases", "releases", LibraryItem.Kind.collection),
+                                  ("/users/\(username)/wants", "wants", LibraryItem.Kind.wantlist)] {
+            var page = 1
+            var pages = 1
+            repeat {
+                let r = try await request("GET", path, query: ["per_page": "100", "page": String(page)])
+                pages = r["pagination"]?["pages"]?.int ?? 1
+                items += (r[key]?.array ?? []).compactMap { Self.libraryItem($0, kind: kind) }
+                progress(items.count, max(items.count, r["pagination"]?["items"]?.int ?? items.count))
+                page += 1
+            } while page <= pages
+        }
+        return Library(username: username, items: items, syncedAt: Date())
+    }
+
     public func identity() async throws -> String {
         let r = try await request("GET", "/oauth/identity")
         guard let name = r["username"]?.string else { throw DiscogsError.notSignedIn }
@@ -189,6 +209,21 @@ public actor DiscogsClient {
                          catnos: catnos,
                          identifiers: r["barcode"]?.stringArray ?? [],
                          thumbURL: r["thumb"]?.string.flatMap { $0.isEmpty ? nil : URL(string: $0) })
+            .withMaster(r["master_id"]?.int.flatMap { $0 > 0 ? $0 : nil })
+    }
+
+    static func libraryItem(_ r: JSONValue, kind: LibraryItem.Kind) -> LibraryItem? {
+        let b = r["basic_information"] ?? r
+        guard let id = b["id"]?.int ?? r["id"]?.int else { return nil }
+        let formats = (b["formats"]?.array ?? []).flatMap { f in [f["name"]?.string].compactMap { $0 } + (f["descriptions"]?.stringArray ?? []) }
+        return LibraryItem(kind: kind, releaseId: id,
+                           masterId: b["master_id"]?.int.flatMap { $0 > 0 ? $0 : nil },
+                           artist: (b["artists"]?.array ?? []).compactMap { $0["name"]?.string }.joined(separator: ", "),
+                           title: b["title"]?.string ?? "",
+                           year: b["year"]?.int.flatMap { $0 > 0 ? $0 : nil },
+                           formats: formats,
+                           catnos: (b["labels"]?.array ?? []).compactMap { $0["catno"]?.string }.filter { $0.lowercased() != "none" },
+                           thumb: b["thumb"]?.string.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     static func summary(_ r: JSONValue) -> ReleaseSummary {
@@ -211,6 +246,7 @@ public actor DiscogsClient {
         let primary = images.first { $0["type"]?.string == "primary" } ?? images.first
         return ReleaseSummary(
             id: r["id"]?.int ?? 0,
+            masterId: r["master_id"]?.int.flatMap { $0 > 0 ? $0 : nil },
             title: r["title"]?.string ?? "Unknown",
             artists: (r["artists"]?.array ?? []).compactMap { $0["name"]?.string }.joined(separator: ", "),
             year: r["year"]?.int.flatMap { $0 > 0 ? $0 : nil },

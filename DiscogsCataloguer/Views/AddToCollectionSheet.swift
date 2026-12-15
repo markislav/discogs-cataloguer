@@ -9,6 +9,7 @@ struct AddToCollectionSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @Environment(LibraryStore.self) private var library
     @State private var folders: [DiscogsFolder] = []
     @State private var fields: [DiscogsField] = []
     @State private var folderId = 1
@@ -117,6 +118,7 @@ struct AddToCollectionSheet: View {
             let folderName = folders.first { $0.id == folderId }?.name ?? "Uncategorized"
             context.insert(CatalogEntry(release: summary.lite, folderName: folderName, instanceId: instance, confidence: model.usedAI ? "photo read" : "free"))
             model.settings.defaultFolderId = folderId
+            library.recordAdded(summary)
             model.markAdded(summary, folder: folderName + (fieldErrors.isEmpty ? "" : " (couldn't set: \(fieldErrors.joined(separator: ", ")))"))
             dismiss()
         } catch {

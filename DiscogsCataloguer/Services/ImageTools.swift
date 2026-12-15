@@ -31,6 +31,26 @@ enum ImageTools {
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 
+    /// Text with positions, read in three orientations (upright, and spines reading up or down).
+    /// One array per orientation, for `LibraryIndex.checkSpines`.
+    static func spineLines(_ image: UIImage) async -> [[TextLine]] {
+        await Task.detached(priority: .userInitiated) {
+            guard let cg = ImageTools.normalized(image, maxDimension: 3000).cgImage else { return [] }
+            return [CGImagePropertyOrientation.up, .right, .left].map { orientation in
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.usesLanguageCorrection = false
+                request.minimumTextHeight = 0.012
+                try? VNImageRequestHandler(cgImage: cg, orientation: orientation, options: [:]).perform([request])
+                return (request.results ?? []).compactMap { obs -> TextLine? in
+                    guard let c = obs.topCandidates(1).first, c.confidence > 0.3 else { return nil }
+                    let b = obs.boundingBox
+                    return TextLine(text: c.string, midX: Double(b.midX), midY: Double(1 - b.midY), height: Double(b.height))
+                }
+            }
+        }.value
+    }
+
     /// Barcodes and text from all photos, read on the phone (free).
     static func onDeviceEvidence(_ photos: [CapturedPhoto], format: MediaFormat) async -> Evidence {
         await Task.detached(priority: .userInitiated) {

@@ -72,6 +72,7 @@ public struct ItemFacts: Sendable, Equatable {
 /// One Discogs release that might be the item.
 public struct Candidate: Identifiable, Sendable, Equatable {
     public let id: Int
+    public var masterId: Int?
     public let title: String               // "Artist - Title"
     public let country: String
     public let year: String
@@ -92,6 +93,8 @@ public struct Candidate: Identifiable, Sendable, Equatable {
         self.id = id; self.title = title; self.country = country; self.year = year; self.formats = formats
         self.labels = labels; self.catnos = catnos; self.identifiers = identifiers; self.thumbURL = thumbURL
     }
+
+    func withMaster(_ id: Int?) -> Candidate { var c = self; c.masterId = id; return c }
 
     func value(of a: Attribute) -> String {
         switch a {

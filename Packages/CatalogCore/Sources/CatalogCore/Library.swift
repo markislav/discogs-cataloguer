@@ -1,0 +1,251 @@
+import Foundation
+
+/// One release from the owner's Discogs collection or wantlist, cached on the phone
+/// so in-store checks work offline.
+public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
+    public enum Kind: String, Codable, Sendable { case collection, wantlist }
+
+    public let kind: Kind
+    public let releaseId: Int
+    public let masterId: Int?
+    public let artist: String
+    public let title: String
+    public let year: Int?
+    public let formats: [String]       // e.g. ["CD", "Album"]
+    public let catnos: [String]
+    public let thumb: String?
+
+    public var id: String { "\(kind.rawValue)-\(releaseId)" }
+    public var primaryFormat: String { formats.first ?? "?" }
+
+    public init(kind: Kind, releaseId: Int, masterId: Int?, artist: String, title: String, year: Int?,
+                formats: [String], catnos: [String], thumb: String?) {
+        self.kind = kind; self.releaseId = releaseId; self.masterId = masterId; self.artist = artist
+        self.title = title; self.year = year; self.formats = formats; self.catnos = catnos; self.thumb = thumb
+    }
+}
+
+public struct Library: Codable, Sendable {
+    public var username: String
+    public var items: [LibraryItem]
+    public var syncedAt: Date?
+    public init(username: String = "", items: [LibraryItem] = [], syncedAt: Date? = nil) {
+        self.username = username; self.items = items; self.syncedAt = syncedAt
+    }
+    public var collectionCount: Int { items.filter { $0.kind == .collection }.count }
+    public var wantlistCount: Int { items.filter { $0.kind == .wantlist }.count }
+}
+
+/// What the owner already has, for one release found by barcode.
+public enum Ownership: Sendable, Equatable {
+    /// This exact release is in the collection.
+    case ownExact([LibraryItem])
+    /// Same album (Discogs master), different release: owned copies listed.
+    case ownAlbum([LibraryItem])
+    /// Not owned, but on the wantlist (exact release or same album).
+    case wanted([LibraryItem])
+    case notOwned
+}
+
+/// A line of text on a spine and what it matched in the library.
+public struct SpineResult: Sendable, Identifiable, Equatable {
+    public let id: Int
+    public let text: String
+    public let matches: [LibraryItem]       // best first; empty = no match
+    public var owned: [LibraryItem] { matches.filter { $0.kind == .collection } }
+    public var wanted: [LibraryItem] { matches.filter { $0.kind == .wantlist } }
+}
+
+/// Recognised text with its position (Vision's normalised coordinates are fine).
+public struct TextLine: Sendable {
+    public let text: String
+    public let midX: Double
+    public let midY: Double
+    public let height: Double
+    public init(text: String, midX: Double, midY: Double, height: Double) {
+        self.text = text; self.midX = midX; self.midY = midY; self.height = height
+    }
+}
+
+public struct LibraryIndex: Sendable {
+    public let items: [LibraryItem]
+    private let byRelease: [Int: [LibraryItem]]
+    private let byMaster: [Int: [LibraryItem]]
+    private let prepared: [Prepared]
+
+    struct Prepared: Sendable {
+        let item: LibraryItem
+        let artist: [String]
+        let title: [String]
+        let catnoKeys: [String]
+    }
+
+    public init(_ items: [LibraryItem]) {
+        self.items = items
+        byRelease = Dictionary(grouping: items, by: \.releaseId)
+        byMaster = Dictionary(grouping: items.filter { $0.masterId != nil }, by: { $0.masterId! })
+        prepared = items.map { item in
+            Prepared(item: item,
+                     artist: Text.artistTokens(item.artist),
+                     title: Text.tokens(item.title, dropStopwords: true),
+                     catnoKeys: item.catnos.map(Norm.key).filter { $0.count >= 4 && Norm.digits($0).count >= 2 })
+        }
+    }
+
+    // MARK: Barcode check (exact)
+
+    public func ownership(releaseId: Int, masterId: Int?) -> Ownership {
+        let exact = byRelease[releaseId] ?? []
+        let album = masterId.flatMap { byMaster[$0] } ?? []
+        let ownedExact = exact.filter { $0.kind == .collection }
+        if !ownedExact.isEmpty { return .ownExact(ownedExact) }
+        let ownedAlbum = album.filter { $0.kind == .collection }
+        if !ownedAlbum.isEmpty { return .ownAlbum(ownedAlbum) }
+        let wanted = (exact + album).filter { $0.kind == .wantlist }
+        if !wanted.isEmpty { return .wanted(Array(Set(wanted))) }
+        return .notOwned
+    }
+
+    /// Best ownership across all releases sharing a barcode.
+    public func ownership(of candidates: [Candidate]) -> Ownership {
+        let results = candidates.map { ownership(releaseId: $0.id, masterId: $0.masterId) }
+        func collect(_ pick: (Ownership) -> [LibraryItem]?) -> [LibraryItem] {
+            Array(Set(results.compactMap(pick).flatMap { $0 })).sorted { $0.releaseId < $1.releaseId }
+        }
+        let exact = collect { if case .ownExact(let i) = $0 { return i }; return nil }
+        if !exact.isEmpty { return .ownExact(exact) }
+        let album = collect { if case .ownAlbum(let i) = $0 { return i }; return nil }
+        if !album.isEmpty { return .ownAlbum(album) }
+        let wanted = collect { if case .wanted(let i) = $0 { return i }; return nil }
+        if !wanted.isEmpty { return .wanted(wanted) }
+        return .notOwned
+    }
+
+    // MARK: Spine text check (fuzzy, offline)
+
+    /// Library items whose artist and title (or catalogue number) appear in `text`.
+    public func match(text: String, limit: Int = 3) -> [LibraryItem] {
+        let spine = Text.tokens(text, dropStopwords: false)
+        let spineKey = Norm.key(text)
+        guard spine.count >= 1, spineKey.count >= 4 else { return [] }
+
+        var scored: [(LibraryItem, Double)] = []
+        for p in prepared {
+            if p.catnoKeys.contains(where: { spineKey.contains($0) }) {
+                scored.append((p.item, 2)); continue
+            }
+            guard !p.title.isEmpty else { continue }
+            let titleHit = Text.coverage(p.title, in: spine)
+            guard titleHit >= 0.75 else { continue }
+            let artistHit = p.artist.isEmpty ? 0 : Text.coverage(p.artist, in: spine)
+            // Short or generic titles ("Live", "Greatest Hits", "The Best Of") need the artist too.
+            let distinctive = p.title.filter { !Text.generic.contains($0) }
+            let strongTitle = distinctive.count >= 2 && distinctive.joined().count >= 9
+            guard artistHit >= 0.5 || (strongTitle && titleHit == 1) else { continue }
+            scored.append((p.item, titleHit * 0.6 + artistHit * 0.4))
+        }
+        // Prefer collection over wantlist at equal score, then by release id for stability.
+        return scored.sorted {
+            if $0.1 != $1.1 { return $0.1 > $1.1 }
+            if $0.0.kind != $1.0.kind { return $0.0.kind == .collection }
+            return $0.0.releaseId < $1.0.releaseId
+        }
+        .prefix(limit).map(\.0)
+    }
+
+    /// Groups recognised text into spines (same band across the photo) and matches each one.
+    /// Pass one array of lines per orientation tried (upright, rotated left, rotated right);
+    /// each is grouped on its own, then duplicate spines are merged.
+    public func checkSpines(_ orientations: [[TextLine]]) -> [SpineResult] {
+        var results: [SpineResult] = []
+        var seenTexts = Set<String>()
+        for text in orientations.flatMap(SpineGrouper.group) {
+            let key = Norm.key(text)
+            guard key.count >= 4, !seenTexts.contains(key) else { continue }
+            seenTexts.insert(key)
+            results.append(SpineResult(id: results.count, text: text, matches: match(text: text)))
+        }
+        // A library item matched by several spines (e.g. the same spine read in two orientations):
+        // keep it on the first spine and drop later spines that only repeat it.
+        var claimed = Set<String>()
+        var unique: [SpineResult] = []
+        for r in results {
+            if r.matches.isEmpty { unique.append(r); continue }
+            let fresh = r.matches.filter { !claimed.contains($0.id) }
+            guard !fresh.isEmpty else { continue }
+            fresh.forEach { claimed.insert($0.id) }
+            unique.append(SpineResult(id: r.id, text: r.text, matches: fresh))
+        }
+        return unique
+    }
+}
+
+/// Spines in a stack are bands: text on one spine shares (roughly) the same vertical centre.
+public enum SpineGrouper {
+    public static func group(_ lines: [TextLine]) -> [String] {
+        let sorted = lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }.sorted { $0.midY < $1.midY }
+        var bands: [[TextLine]] = []
+        for line in sorted {
+            if let last = bands.last, let ref = last.last,
+               abs(line.midY - ref.midY) < 0.5 * max(line.height, ref.height) {
+                bands[bands.count - 1].append(line)
+            } else {
+                bands.append([line])
+            }
+        }
+        return bands.map { $0.sorted { $0.midX < $1.midX }.map(\.text).joined(separator: " ") }
+    }
+}
+
+enum Text {
+    static let stopwords: Set<String> = ["the", "a", "an", "and", "of", "cd", "disc", "lp", "stereo", "mono",
+                                         "records", "recordings", "music", "vol", "volume", "remastered",
+                                         "edition", "deluxe", "le", "la", "les", "der", "die", "das", "el"]
+
+    /// Words common to many album titles; a title made of these alone proves nothing.
+    static let generic: Set<String> = ["greatest", "hits", "best", "live", "collection", "anthology", "essential",
+                                       "gold", "singles", "love", "songs", "christmas", "classics", "favourites",
+                                       "favorites", "hits", "very", "ultimate", "complete", "album", "story",
+                                       "years", "unplugged", "concert", "in", "at", "from", "to", "for", "my", "your"]
+
+    static func tokens(_ s: String, dropStopwords: Bool) -> [String] {
+        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .replacingOccurrences(of: "&", with: " and ")
+        let raw = folded.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !$0.isEmpty }
+        guard dropStopwords else { return raw }
+        let kept = raw.filter { !stopwords.contains($0) }
+        return kept.isEmpty ? raw : kept
+    }
+
+    /// Discogs disambiguates names with " (2)"; "Various" can't be matched on a spine.
+    static func artistTokens(_ artist: String) -> [String] {
+        let cleaned = artist.replacingOccurrences(of: #"\s*\(\d+\)"#, with: "", options: .regularExpression)
+        let t = tokens(cleaned, dropStopwords: true)
+        return t == ["various"] ? [] : t
+    }
+
+    /// Fraction of `needles` found in `haystack`, allowing one OCR error in longer words.
+    static func coverage(_ needles: [String], in haystack: [String]) -> Double {
+        guard !needles.isEmpty else { return 0 }
+        let hay = Set(haystack)
+        let found = needles.filter { n in
+            hay.contains(n) || (n.count >= 5 && haystack.contains { abs($0.count - n.count) <= 1 && editDistance($0, n) <= 1 })
+        }
+        return Double(found.count) / Double(needles.count)
+    }
+
+    static func editDistance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var prev = Array(0...b.count)
+        for i in 1...a.count {
+            var cur = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...b.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            prev = cur
+        }
+        return prev[b.count]
+    }
+}

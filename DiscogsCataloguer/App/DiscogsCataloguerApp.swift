@@ -4,11 +4,13 @@ import SwiftData
 @main
 struct DiscogsCataloguerApp: App {
     @State private var settings = AppSettings()
+    @State private var library = LibraryStore()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(settings)
+                .environment(library)
         }
         .modelContainer(for: CatalogEntry.self)
     }
@@ -16,16 +18,25 @@ struct DiscogsCataloguerApp: App {
 
 struct RootView: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView {
+            CheckView()
+                .tabItem { Label("Check", systemImage: "checklist") }
             ScanView()
-                .tabItem { Label("Scan", systemImage: "camera.viewfinder") }
+                .tabItem { Label("Add", systemImage: "camera.viewfinder") }
             HistoryView()
                 .tabItem { Label("Catalogued", systemImage: "square.stack") }
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .badge(settings.isConfigured ? 0 : 1)
+        }
+        // Keep the on-phone copy of the collection fresh (free; skipped if updated in the last 12 hours).
+        .task(id: settings.username) { await library.syncIfStale(settings) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await library.syncIfStale(settings) } }
         }
     }
 }

@@ -4,7 +4,21 @@ An iPhone app that photographs a record, CD, cassette or DVD, works out the **ex
 release** (the specific pressing, not just the album), asks you a follow-up question when the
 photos aren't enough, and adds the release to your Discogs collection.
 
-## How it works (cheapest step first)
+## In the store: "Do we have it?" (Check tab)
+
+The app keeps a copy of your Discogs collection **and wantlist** on the phone. It downloads them
+once (free, about 1 request per 100 items), refreshes them when they're more than 12 hours old, and
+updates them whenever you add something from the app.
+
+- **Scan barcodes:** a live camera scanner. Each barcode is looked up on Discogs and shows
+  *Already have it*, *Have this album, different pressing* (with the format and year you own),
+  *On your wantlist!* or *Not in your collection*. Needs signal; free.
+- **Photo of a stack:** the phone reads the text on the spines (upright, and rotated either way)
+  and matches artist and title against your collection. **Works offline**, and it's free. Generic titles
+  like "Greatest Hits" only match when the artist matches too. Spines it can't read are listed so you can
+  search them, or scan their barcodes.
+
+## Adding to the collection (Add tab): cheapest step first
 
 1. **Photograph** the item. The Scan screen suggests shots; a sharp barcode or back cover is usually enough.
 2. **Free pass on the phone.** Apple's Vision framework reads barcodes and printed text. The app searches
@@ -39,6 +53,7 @@ Both credentials are stored in the iOS Keychain on the device.
 
 ```
 Packages/CatalogCore/            Platform-independent logic. Unit-tested; builds on Linux too
+  Library.swift                  On-phone collection/wantlist, barcode ownership, spine matching
   Identifier.swift               Cheapest-first flow: search, optional photo read, questions
   Matcher.swift                  Scores candidates against the evidence; picks the next question
   Evidence.swift                 What's known about the item; candidate and question types
@@ -46,8 +61,8 @@ Packages/CatalogCore/            Platform-independent logic. Unit-tested; builds
   DiscogsClient.swift            Discogs API: search, releases, collection, folders, fields
   AnthropicClient.swift          Raw-HTTP Messages API client
 DiscogsCataloguer/               SwiftUI app
-  Views/ScanView, IdentifyView, AddToCollectionSheet, HistoryView, SettingsView
-  Services/IdentifyViewModel, ImageTools (on-device barcodes + text), Keychain, AppSettings
+  Views/CheckView (barcode scanner + stack check), ScanView, IdentifyView, AddToCollectionSheet, …
+  Services/LibraryStore, IdentifyViewModel, ImageTools (on-device barcodes + text), Keychain, AppSettings
 ```
 
 Run the core tests with `cd Packages/CatalogCore && swift test`.
