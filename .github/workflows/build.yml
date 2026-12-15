@@ -1,0 +1,62 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest installed Xcode
+        shell: bash
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Core tests
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test --package-path Packages/CatalogCore 2>&1 | tee core.log
+
+      - name: Build app (iOS Simulator, unsigned)
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project DiscogsCataloguer.xcodeproj -scheme DiscogsCataloguer \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+
+      # Turns compiler errors into annotations, readable from the GitHub API and the run page.
+      - name: Report errors
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, re
+          root = os.getcwd() + "/"
+          def esc(s): return s.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+          lines, seen = [], set()
+          for log in ("core.log", "build.log"):
+              if not os.path.exists(log): continue
+              for line in open(log, errors="replace"):
+                  line = line.rstrip()
+                  if "error:" in line and line not in seen:
+                      seen.add(line); lines.append(line.replace(root, ""))
+          for line in lines[:9]:
+              m = re.match(r"^(.+?):(\d+):(\d+): error: (.*)$", line)
+              if m:
+                  print(f"::error file={m[1]},line={m[2]},col={m[3]}::{esc(m[4])}")
+          summary = "\n".join(lines)[:60000] or "No 'error:' lines found; see the full log."
+          print(f"::error title=All errors ({len(lines)})::{esc(summary)}")
+          PY
