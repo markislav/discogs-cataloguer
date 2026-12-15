@@ -391,7 +391,10 @@ struct OwnershipBadge: View {
 
 extension DiscogsItem {
     var shortDescription: String {
-        ([primaryFormat] + [year.map(String.init)].compactMap { $0 } + catnos.prefix(1)).joined(separator: " · ")
+        var parts: [String] = [primaryFormat]
+        if let year { parts.append(String(year)) }
+        if let catno = catnos.first { parts.append(catno) }
+        return parts.joined(separator: " · ")
     }
 }
 
