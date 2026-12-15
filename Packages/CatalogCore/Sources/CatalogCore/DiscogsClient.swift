@@ -44,6 +44,8 @@ public struct ReleaseSummary: Identifiable, Hashable, Sendable {
     public let identifiers: [String]     // "Matrix / Runout (Side A): XYZ-1"
     public let coverURL: URL?
     public let thumbURL: URL?
+    public var genres: [String] = []
+    public var styles: [String] = []
     public var webURL: URL { URL(string: "https://www.discogs.com/release/\(id)")! }
 }
 
@@ -104,7 +106,7 @@ public actor DiscogsClient {
     public func searchCandidates(_ params: [String: String]) async throws -> [Candidate] {
         var q = params
         q["type"] = "release"
-        q["per_page"] = "50"
+        q["per_page"] = q["per_page"] ?? "50"
         let raw = try await request("GET", "/database/search", query: q)
         return (raw["results"]?.array ?? []).compactMap(Self.candidate)
     }
@@ -187,6 +189,11 @@ public actor DiscogsClient {
         return r["instance_id"]?.int ?? 0
     }
 
+    /// PUT /users/{username}/wants/{release_id}
+    public func addToWantlist(username: String, releaseId: Int) async throws {
+        _ = try await request("PUT", "/users/\(username)/wants/\(releaseId)")
+    }
+
     public func setField(username: String, folderId: Int, releaseId: Int, instanceId: Int, fieldId: Int, value: String) async throws {
         _ = try await request("POST",
                               "/users/\(username)/collection/folders/\(max(folderId, 1))/releases/\(releaseId)/instances/\(instanceId)/fields/\(fieldId)",
@@ -210,6 +217,8 @@ public actor DiscogsClient {
                          identifiers: r["barcode"]?.stringArray ?? [],
                          thumbURL: r["thumb"]?.string.flatMap { $0.isEmpty ? nil : URL(string: $0) })
             .withMaster(r["master_id"]?.int.flatMap { $0 > 0 ? $0 : nil })
+            .withDetails(genres: r["genre"]?.stringArray ?? [], styles: r["style"]?.stringArray ?? [],
+                         have: r["community"]?["have"]?.int, want: r["community"]?["want"]?.int)
     }
 
     static func libraryItem(_ r: JSONValue, kind: LibraryItem.Kind) -> LibraryItem? {
@@ -223,7 +232,10 @@ public actor DiscogsClient {
                            year: b["year"]?.int.flatMap { $0 > 0 ? $0 : nil },
                            formats: formats,
                            catnos: (b["labels"]?.array ?? []).compactMap { $0["catno"]?.string }.filter { $0.lowercased() != "none" },
-                           thumb: b["thumb"]?.string.flatMap { $0.isEmpty ? nil : $0 })
+                           thumb: b["thumb"]?.string.flatMap { $0.isEmpty ? nil : $0 },
+                           labels: (b["labels"]?.array ?? []).compactMap { $0["name"]?.string },
+                           genres: b["genres"]?.stringArray ?? [],
+                           styles: b["styles"]?.stringArray ?? [])
     }
 
     static func summary(_ r: JSONValue) -> ReleaseSummary {
@@ -244,7 +256,7 @@ public actor DiscogsClient {
         }
         let images = r["images"]?.array ?? []
         let primary = images.first { $0["type"]?.string == "primary" } ?? images.first
-        return ReleaseSummary(
+        var summary = ReleaseSummary(
             id: r["id"]?.int ?? 0,
             masterId: r["master_id"]?.int.flatMap { $0 > 0 ? $0 : nil },
             title: r["title"]?.string ?? "Unknown",
@@ -257,5 +269,8 @@ public actor DiscogsClient {
             coverURL: primary?["uri"]?.string.flatMap(URL.init(string:)),
             thumbURL: (r["thumb"]?.string ?? primary?["uri150"]?.string).flatMap(URL.init(string:))
         )
+        summary.genres = r["genres"]?.stringArray ?? []
+        summary.styles = r["styles"]?.stringArray ?? []
+        return summary
     }
 }

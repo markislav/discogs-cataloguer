@@ -10,13 +10,27 @@ The app keeps a copy of your Discogs collection **and wantlist** on the phone. I
 once (free, about 1 request per 100 items), refreshes them when they're more than 12 hours old, and
 updates them whenever you add something from the app.
 
-- **Scan barcodes:** a live camera scanner. Each barcode is looked up on Discogs and shows
-  *Already have it*, *Have this album, different pressing* (with the format and year you own),
-  *On your wantlist!* or *Not in your collection*. Needs signal; free.
-- **Photo of a stack:** the phone reads the text on the spines (upright, and rotated either way)
-  and matches artist and title against your collection. **Works offline**, and it's free. Generic titles
-  like "Greatest Hits" only match when the artist matches too. Spines it can't read are listed so you can
-  search them, or scan their barcodes.
+- **Check a shelf (works offline for the first part).** Photograph a shelf, or several photos of
+  one shelf. The phone reads the spine text at full resolution, in overlapping strips and in three
+  orientations, then sorts every spine into:
+  - **On your wantlist**, with a buzz when one turns up;
+  - **Worth a look**: spines you don't own that match your taste, each with its reason
+    ("You have 3 releases by Portishead", "You have 4 releases on Warp Records",
+    "Your taste: Trip Hop (18% of your collection)", "Collectors want it: 900 want / 300 have");
+  - **Already have**, including "have it, different pressing";
+  - everything else it read.
+  The "worth a look" scoring uses her own collection's artists, labels, styles and genres, plus Discogs'
+  community want/have counts. Unknown spines are looked up on Discogs (free, about 40 per shelf, results
+  appear as they arrive), so that part needs signal. Artist and wantlist matches work offline.
+- **Optional Claude picks (≈0.1¢ per shelf).** A button sends a text summary of her taste and the spine
+  text (no photos) to Claude Haiku, which suggests what she'd probably like from general music
+  knowledge ("trip hop like your Portishead"). Never automatic.
+- **Scan barcodes:** a live camera scanner. Shows *Already have it*, *Have this album, different
+  pressing*, *On your wantlist!* or *Not in your collection*. Needs signal.
+- **From any result:** tap it to open the release, then **Bought it** (add to collection, with folder
+  and condition fields) or **Add to wantlist**: no switching to Discogs or the Add tab.
+- Tips: stand about an arm's length away, photograph half a shelf at a time, avoid glare. Spines the
+  phone can't read aren't listed, so a missing one isn't proof she doesn't own it.
 
 ## Adding to the collection (Add tab): cheapest step first
 
@@ -54,6 +68,8 @@ Both credentials are stored in the iOS Keychain on the device.
 ```
 Packages/CatalogCore/            Platform-independent logic. Unit-tested; builds on Linux too
   Library.swift                  On-phone collection/wantlist, barcode ownership, spine matching
+  Taste.swift                    Taste profile from her collection; "worth a look" scoring; shelf lookups
+  TastePicker.swift              Optional text-only Claude pick
   Identifier.swift               Cheapest-first flow: search, optional photo read, questions
   Matcher.swift                  Scores candidates against the evidence; picks the next question
   Evidence.swift                 What's known about the item; candidate and question types

@@ -82,6 +82,11 @@ public struct Candidate: Identifiable, Sendable, Equatable {
     /// Barcode and other identifier values (Discogs search includes matrix/runout text here).
     public var identifiers: [String]
     public let thumbURL: URL?
+    public var genres: [String] = []
+    public var styles: [String] = []
+    /// Discogs community counts: how many users own / want this release.
+    public var have: Int?
+    public var want: Int?
     public var score: Double = 0
     public var reasons: [String] = []
 
@@ -95,6 +100,9 @@ public struct Candidate: Identifiable, Sendable, Equatable {
     }
 
     func withMaster(_ id: Int?) -> Candidate { var c = self; c.masterId = id; return c }
+    func withDetails(genres: [String], styles: [String], have: Int?, want: Int?) -> Candidate {
+        var c = self; c.genres = genres; c.styles = styles; c.have = have; c.want = want; return c
+    }
 
     func value(of a: Attribute) -> String {
         switch a {

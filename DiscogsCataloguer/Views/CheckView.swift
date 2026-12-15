@@ -2,69 +2,364 @@ import SwiftUI
 import VisionKit
 import CatalogCore
 
-/// In-store check: "do we already have this?" Works from a live barcode scan (needs signal)
-/// or a photo of a stack of spines (works offline). Both are free.
+/// In-store: "do we already have these, and is anything here worth a look?"
 struct CheckView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryStore.self) private var store
+    @State private var showCamera = false
     @State private var showScanner = false
-    @State private var captureRequest: String?
-    @State private var stackPhoto: CapturedPhoto?
+    @State private var libraryRequest: String?
+    @State private var shelf: ShelfSession?
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(store.statusLine).font(.subheadline)
+            ScrollView {
+                VStack(spacing: 16) {
+                    Button { showCamera = true } label: {
+                        VStack(spacing: 10) {
+                            Image(systemName: "camera.viewfinder").font(.system(size: 54))
+                            Text("Check a shelf").font(.title2.bold())
+                            Text("Photograph spines: see what you already have, what's on your wantlist, and what's worth a look.")
+                                .font(.subheadline).multilineTextAlignment(.center).opacity(0.85)
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 28).padding(.horizontal)
+                        .background(.tint, in: RoundedRectangle(cornerRadius: 22))
+                    }
+
+                    HStack(spacing: 12) {
+                        SmallAction(icon: "barcode.viewfinder", title: "Scan barcodes") { showScanner = true }
+                        SmallAction(icon: "photo.on.rectangle", title: "Use a saved photo") { libraryRequest = "Shelf" }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(store.statusLine, systemImage: "internaldrive").font(.footnote)
                         if store.syncing { Text(store.progress).font(.caption).foregroundStyle(.secondary) }
                         if let error = store.lastError { Text(error).font(.caption).foregroundStyle(.red) }
+                        Button(store.isEmpty ? "Download my collection" : "Refresh now") { Task { await store.sync(settings) } }
+                            .font(.footnote)
+                            .disabled(store.syncing || !settings.isConfigured)
+                        Text("Your collection and wantlist are saved on this phone, so shelf checks work without signal. Tips: stand about an arm's length away, photograph half a shelf at a time, and avoid glare.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    Button {
-                        Task { await store.sync(settings) }
-                    } label: {
-                        Label(store.isEmpty ? "Download my collection" : "Refresh now", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(store.syncing || !settings.isConfigured)
-                } footer: {
-                    Text("Your collection and wantlist are kept on this phone, so the stack check works without signal.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-
-                Section {
-                    Button { showScanner = true } label: {
-                        CheckOption(icon: "barcode.viewfinder", title: "Scan barcodes",
-                                    detail: "Point at one or more barcodes. Exact answer, including other pressings you own. Needs signal.")
-                    }
-                    Button { captureRequest = "Stack of spines" } label: {
-                        CheckOption(icon: "square.stack.3d.up", title: "Photo of a stack",
-                                    detail: "Spines facing the camera, text readable. Matches artist and title against your collection. Works offline.")
-                    }
-                }
+                .padding()
                 .disabled(store.isEmpty)
             }
             .navigationTitle("Do we have it?")
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraPicker { image in shelf = ShelfSession(first: CapturedPhoto(label: "Shelf", image: image)) }
+                    .ignoresSafeArea()
+            }
             .fullScreenCover(isPresented: $showScanner) {
                 BarcodeCheckView(index: store.index, discogs: settings.discogs())
             }
-            .photoSourcePicker(request: $captureRequest) { stackPhoto = $0 }
-            .navigationDestination(item: $stackPhoto) { photo in
-                StackCheckView(photo: photo, index: store.index)
+            .photoSourcePicker(request: $libraryRequest) { shelf = ShelfSession(first: $0) }
+            .navigationDestination(item: $shelf) { session in
+                ShelfCheckView(session: session)
             }
         }
     }
 }
 
-private struct CheckOption: View {
-    let icon: String, title: String, detail: String
+private struct SmallAction: View {
+    let icon: String, title: String
+    var action: () -> Void
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon).font(.title).frame(width: 40)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline).foregroundStyle(.primary)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.title2)
+                Text(title).font(.footnote.bold())
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Shelf session
+
+/// One shelf check: one or more photos, everything read from them, and the findings.
+@MainActor
+@Observable
+final class ShelfSession: Identifiable, Hashable {
+    enum Phase: Equatable { case reading(Double), lookingUp(done: Int, of: Int), done }
+
+    private(set) var photos: [CapturedPhoto] = []
+    private(set) var phase: Phase = .reading(0)
+    private(set) var spines: [SpineResult] = []
+    private(set) var findings: [ShelfFinding] = []
+    private(set) var claudeState: ClaudeState = .idle
+    @ObservationIgnored private var lines: [[TextLine]] = []
+    @ObservationIgnored private var adviceTask: Task<Void, Never>?
+
+    enum ClaudeState: Equatable { case idle, working, done(picks: Int, cost: Double), failed(String) }
+
+    nonisolated static func == (a: ShelfSession, b: ShelfSession) -> Bool { a === b }
+    nonisolated func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
+
+    let firstPhoto: CapturedPhoto
+    init(first: CapturedPhoto) { firstPhoto = first }
+
+    // Derived lists for the UI.
+    var wanted: [(SpineResult?, ShelfFinding?, [LibraryItem])] {
+        let fromSpines = spines.filter { $0.owned.isEmpty && !$0.wanted.isEmpty }.map { ($0 as SpineResult?, nil as ShelfFinding?, $0.wanted) }
+        let fromLookups = findings.compactMap { f -> (SpineResult?, ShelfFinding?, [LibraryItem])? in
+            if case .wanted(let items) = f.ownership { return (nil, f, items) }
+            return nil
+        }
+        return fromSpines + fromLookups
+    }
+    var worthALook: [ShelfFinding] {
+        findings.filter { $0.ownership == .notOwned && $0.isWorthALook }
+            .sorted { ($0.claudeReason != nil ? 1 : 0, $0.score) > ($1.claudeReason != nil ? 1 : 0, $1.score) }
+    }
+    var alreadyHave: [(text: String, items: [LibraryItem], otherPressing: Bool)] {
+        spines.filter { !$0.owned.isEmpty }.map { ($0.text, $0.owned, false) }
+            + findings.compactMap { f in
+                switch f.ownership {
+                case .ownExact(let items): return (f.spineText, items, false)
+                case .ownAlbum(let items): return (f.spineText, items, true)
+                default: return nil
+                }
+            }
+    }
+    var others: [ShelfFinding] {
+        findings.filter { $0.ownership == .notOwned && !$0.isWorthALook }
+    }
+
+    func add(_ photo: CapturedPhoto, store: LibraryStore, settings: AppSettings) async {
+        photos.append(photo)
+        phase = .reading(0)
+        let newLines = await ImageTools.spineLines(photo.image) { value in
+            Task { @MainActor in self.phase = .reading(value) }
+        }
+        lines += newLines
+        spines = store.index.checkSpines(lines)
+        startAdvice(store: store, settings: settings)
+    }
+
+    private func startAdvice(store: LibraryStore, settings: AppSettings) {
+        adviceTask?.cancel()
+        let previousPicks = Dictionary(uniqueKeysWithValues: findings.compactMap { f in f.claudeReason.map { (f.spineText, $0) } })
+        let advisor = ShelfAdvisor(discogs: settings.discogs(), index: store.index, profile: store.profile)
+        let spines = self.spines
+        adviceTask = Task {
+            let final = await advisor.advise(spines) { updated in
+                Task { @MainActor in
+                    var merged = updated
+                    for i in merged.indices { merged[i].claudeReason = previousPicks[merged[i].spineText] }
+                    self.findings = merged
+                    let looked = updated.filter(\.lookedUp).count
+                    let planned = min(40, updated.filter { $0.spineText.filter(\.isLetter).count >= 6 }.count)
+                    self.phase = looked >= planned ? .done : .lookingUp(done: looked, of: planned)
+                }
+            }
+            if !Task.isCancelled { phase = .done; _ = final }
+        }
+    }
+
+    /// Optional, text-only Claude pick (~0.1¢).
+    func askClaude(store: LibraryStore, settings: AppSettings) async {
+        guard !settings.anthropicKey.isEmpty else { return }
+        claudeState = .working
+        let candidates = findings.filter { $0.ownership == .notOwned }.map { (id: $0.id, text: $0.release?.title ?? $0.spineText) }
+        do {
+            let picker = ClaudeTastePicker(client: AnthropicClient(apiKey: settings.anthropicKey))
+            let (picks, cost) = try await picker.pick(profile: store.profile, spines: candidates)
+            for p in picks {
+                if let i = findings.firstIndex(where: { $0.id == p.spineId }) { findings[i].claudeReason = p.reason }
+            }
+            claudeState = .done(picks: picks.count, cost: cost)
+        } catch {
+            claudeState = .failed(error.localizedDescription)
+        }
+    }
+}
+
+// MARK: - Shelf results
+
+struct ShelfCheckView: View {
+    let session: ShelfSession
+    @Environment(AppSettings.self) private var settings
+    @Environment(LibraryStore.self) private var store
+    @State private var showCamera = false
+    @State private var openRelease: ReleaseRef?
+    @State private var started = false
+    @State private var showHave = false
+    @State private var showOthers = false
+
+    var body: some View {
+        List {
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(session.photos) { p in
+                            Image(uiImage: p.image).resizable().scaledToFill()
+                                .frame(width: 120, height: 90).clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        Button { showCamera = true } label: {
+                            VStack { Image(systemName: "plus.viewfinder").font(.title2); Text("More of\nthis shelf").font(.caption2) }
+                                .frame(width: 90, height: 90)
+                                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                statusView
+            }
+
+            if !session.wanted.isEmpty {
+                Section {
+                    ForEach(Array(session.wanted.enumerated()), id: \.offset) { _, entry in
+                        let (spine, finding, items) = entry
+                        FindingRow(title: items.first.map { "\($0.artist) – \($0.title)" } ?? finding?.spineText ?? "",
+                                   thumb: (finding?.release?.thumbURL) ?? items.first?.thumb.flatMap(URL.init(string:)),
+                                   badge: .wanted, badgeText: "On your wantlist!",
+                                   lines: [items.map(\.shortDescription).joined(separator: "; ")],
+                                   read: spine?.text ?? finding?.spineText ?? "") {
+                            openRelease = ReleaseRef(releaseId: finding?.release?.id ?? items[0].releaseId)
+                        }
+                    }
+                } header: { Label("On your wantlist", systemImage: "star.fill").foregroundStyle(.orange) }
+            }
+
+            Section {
+                if session.worthALook.isEmpty {
+                    Text(session.phase == .done ? "Nothing stood out on this shelf." : "Looking…")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(session.worthALook) { f in
+                    FindingRow(title: f.release?.title ?? f.spineText, thumb: f.release?.thumbURL,
+                               badge: f.collectible && f.reasons.count == 1 ? .wanted : .ownAlbum,
+                               badgeText: f.claudeReason != nil ? "Claude's pick" : "Worth a look",
+                               lines: (f.claudeReason.map { [$0] } ?? []) + f.reasons,
+                               read: f.spineText) {
+                        if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) }
+                    }
+                }
+                claudeButton
+            } header: {
+                Label("Worth a look", systemImage: "sparkles")
+            }
+
+            Section {
+                DisclosureGroup("Already have (\(session.alreadyHave.count))", isExpanded: $showHave) {
+                    ForEach(Array(session.alreadyHave.enumerated()), id: \.offset) { _, h in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(h.items[0].artist) – \(h.items[0].title)").font(.subheadline)
+                            OwnershipBadge(style: h.otherPressing ? .ownAlbum : .owned,
+                                           text: h.otherPressing ? "Have it, different pressing" : "In collection")
+                            Text(h.items.map(\.shortDescription).joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                DisclosureGroup("Everything else read (\(session.others.count))", isExpanded: $showOthers) {
+                    ForEach(session.others) { f in
+                        Button {
+                            if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(f.release?.title ?? f.spineText).font(.subheadline)
+                                if f.release == nil {
+                                    Text(f.lookedUp ? "Not found on Discogs" : "Not looked up").font(.caption2).foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                        .disabled(f.release == nil)
+                    }
+                }
+            } footer: {
+                Text("Spines the phone couldn't read aren't listed. For a missing one, take a closer photo or scan its barcode.")
             }
         }
-        .padding(.vertical, 6)
+        .navigationTitle("Shelf")
+        .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.success, trigger: session.wanted.count + session.worthALook.count) { old, new in new > old }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in
+                Task { await session.add(CapturedPhoto(label: "Shelf", image: image), store: store, settings: settings) }
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
+        .task {
+            guard !started else { return }
+            started = true
+            await session.add(session.firstPhoto, store: store, settings: settings)
+        }
+    }
+
+    @ViewBuilder private var statusView: some View {
+        let have = session.alreadyHave.count
+        let readCount = session.spines.count
+        switch session.phase {
+        case .reading(let p):
+            ProgressView(value: p) { Text("Reading spines…").font(.subheadline) }
+        case let .lookingUp(done, total):
+            ProgressView(value: Double(done), total: Double(max(total, 1))) {
+                Text("Read \(readCount) spines · \(have) already have · checking the rest on Discogs (\(done)/\(total))")
+                    .font(.subheadline)
+            }
+        case .done:
+            Text("Read \(readCount) spines · \(have) already have · \(session.worthALook.count) worth a look")
+                .font(.subheadline)
+        }
+    }
+
+    @ViewBuilder private var claudeButton: some View {
+        if settings.useClaude && !settings.anthropicKey.isEmpty && !session.findings.isEmpty {
+            switch session.claudeState {
+            case .idle:
+                Button { Task { await session.askClaude(store: store, settings: settings) } } label: {
+                    Label("Ask Claude for picks based on your taste (≈0.1¢)", systemImage: "wand.and.stars")
+                }
+                .disabled(session.phase != .done)
+            case .working:
+                HStack { ProgressView(); Text("Asking Claude…") }
+            case let .done(picks, cost):
+                Text(picks == 0 ? "Claude found nothing else that fits." : "Claude picked \(picks).")
+                    .font(.caption) + Text(String(format: "  Cost: $%.4f", cost)).font(.caption2).foregroundColor(.secondary)
+            case .failed(let message):
+                Text(message).font(.caption).foregroundStyle(.red)
+            }
+        }
+    }
+}
+
+private struct FindingRow: View {
+    let title: String
+    let thumb: URL?
+    let badge: OwnershipBadge.Style
+    let badgeText: String
+    let lines: [String]
+    let read: String
+    var onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(alignment: .top, spacing: 12) {
+                AsyncImage(url: thumb) { $0.resizable().scaledToFill() } placeholder: {
+                    RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+                        .overlay(Image(systemName: "opticaldisc").foregroundStyle(.secondary))
+                }
+                .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 6))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.subheadline.bold()).lineLimit(2)
+                    OwnershipBadge(style: badge, text: badgeText)
+                    ForEach(lines.filter { !$0.isEmpty }, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                    if read != title { Text("Read: “\(read)”").font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .foregroundStyle(.primary)
     }
 }
 
@@ -89,7 +384,7 @@ struct OwnershipBadge: View {
         case .unknown: ("questionmark.circle", .secondary)
         }
         Label(text, systemImage: icon)
-            .font(.subheadline.bold())
+            .font(.caption.bold())
             .foregroundStyle(color)
     }
 }
@@ -106,7 +401,7 @@ extension LibraryItem {
 @Observable
 final class BarcodeCheckModel {
     struct Scan: Identifiable {
-        enum State { case checking, done(Ownership, title: String, thumb: URL?), notOnDiscogs, failed(String) }
+        enum State { case checking, done(Ownership, candidates: [Candidate]), notOnDiscogs, failed(String) }
         let id = UUID()
         let code: String
         var state: State
@@ -128,11 +423,7 @@ final class BarcodeCheckModel {
             let state: Scan.State
             do {
                 let candidates = try await discogs.searchCandidates(["barcode": code])
-                if let first = candidates.first {
-                    state = .done(index.ownership(of: candidates), title: first.title, thumb: first.thumbURL)
-                } else {
-                    state = .notOnDiscogs
-                }
+                state = candidates.isEmpty ? .notOnDiscogs : .done(index.ownership(of: candidates), candidates: candidates)
             } catch {
                 state = .failed(error.localizedDescription)
             }
@@ -144,6 +435,7 @@ final class BarcodeCheckModel {
 struct BarcodeCheckView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: BarcodeCheckModel
+    @State private var openRelease: ReleaseRef?
 
     init(index: LibraryIndex, discogs: DiscogsClient) {
         _model = State(initialValue: BarcodeCheckModel(index: index, discogs: discogs))
@@ -157,34 +449,38 @@ struct BarcodeCheckView: View {
                 } else {
                     ContentUnavailableView("Live scanning isn't available",
                                            systemImage: "barcode.viewfinder",
-                                           description: Text("Allow camera access in Settings, or use a photo of the stack instead."))
+                                           description: Text("Allow camera access in Settings, or check a shelf photo instead."))
                 }
                 Button { dismiss() } label: {
                     Image(systemName: "xmark.circle.fill").font(.largeTitle)
                         .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.5))
                 }
                 .padding()
+                .padding(.top, 40)
                 .accessibilityLabel("Close")
             }
             .frame(maxHeight: .infinity)
 
             List(model.scans) { scan in
-                ScanRow(scan: scan)
+                ScanRow(scan: scan) { candidates in
+                    openRelease = ReleaseRef(releaseId: candidates[0].id, alternatives: candidates)
+                }
             }
             .listStyle(.plain)
-            .frame(height: 280)
+            .frame(height: 300)
             .overlay {
-                if model.scans.isEmpty {
-                    Text("Point the camera at a barcode").foregroundStyle(.secondary)
-                }
+                if model.scans.isEmpty { Text("Point the camera at barcodes, one after another").foregroundStyle(.secondary) }
             }
         }
         .ignoresSafeArea(edges: .top)
+        .sensoryFeedback(.success, trigger: model.scans.count)
+        .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
     }
 }
 
 private struct ScanRow: View {
     let scan: BarcodeCheckModel.Scan
+    var onOpen: ([Candidate]) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -194,28 +490,35 @@ private struct ScanRow: View {
                 Text("Checking \(scan.code)…").foregroundStyle(.secondary)
             case .notOnDiscogs:
                 Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
-                Text("\(scan.code) isn't on Discogs. Try the stack photo.").font(.subheadline)
+                Text("\(scan.code) isn't on Discogs.").font(.subheadline)
             case .failed(let message):
                 Image(systemName: "wifi.exclamationmark").foregroundStyle(.red)
-                Text(message).font(.caption)
-            case let .done(ownership, title, thumb):
-                AsyncImage(url: thumb) { $0.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
-                    .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 6))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.subheadline).lineLimit(2)
-                    switch ownership {
-                    case .ownExact(let items):
-                        OwnershipBadge(style: .owned, text: "Already have it")
-                        Text(items.map(\.shortDescription).joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
-                    case .ownAlbum(let items):
-                        OwnershipBadge(style: .ownAlbum, text: "Have this album, different pressing")
-                        Text("Yours: " + items.map(\.shortDescription).joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
-                    case .wanted:
-                        OwnershipBadge(style: .wanted, text: "On your wantlist!")
-                    case .notOwned:
-                        OwnershipBadge(style: .notOwned, text: "Not in your collection")
+                Text("\(message) Shelf photos work offline.").font(.caption)
+            case let .done(ownership, candidates):
+                Button { onOpen(candidates) } label: {
+                    HStack(spacing: 12) {
+                        AsyncImage(url: candidates[0].thumbURL) { $0.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
+                            .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 6))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(candidates[0].title).font(.subheadline).lineLimit(2)
+                            switch ownership {
+                            case .ownExact(let items):
+                                OwnershipBadge(style: .owned, text: "Already have it")
+                                Text(items.map(\.shortDescription).joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
+                            case .ownAlbum(let items):
+                                OwnershipBadge(style: .ownAlbum, text: "Have this album, different pressing")
+                                Text("Yours: " + items.map(\.shortDescription).joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
+                            case .wanted:
+                                OwnershipBadge(style: .wanted, text: "On your wantlist!")
+                            case .notOwned:
+                                OwnershipBadge(style: .notOwned, text: "Not in your collection")
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                     }
                 }
+                .foregroundStyle(.primary)
             }
         }
     }
@@ -252,85 +555,6 @@ struct LiveBarcodeScanner: UIViewControllerRepresentable {
             for item in addedItems {
                 if case .barcode(let barcode) = item, let payload = barcode.payloadStringValue { onBarcode(payload) }
             }
-        }
-    }
-}
-
-// MARK: - Stack photo
-
-struct StackCheckView: View {
-    let photo: CapturedPhoto
-    let index: LibraryIndex
-    @State private var results: [SpineResult]?
-
-    var body: some View {
-        List {
-            Section {
-                Image(uiImage: photo.image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .listRowInsets(EdgeInsets())
-            }
-            if let results {
-                let owned = results.filter { !$0.owned.isEmpty }
-                let wanted = results.filter { $0.owned.isEmpty && !$0.wanted.isEmpty }
-                let unknown = results.filter { $0.matches.isEmpty }
-
-                if !wanted.isEmpty {
-                    Section("On your wantlist") {
-                        ForEach(wanted) { r in SpineRow(result: r, items: r.wanted, style: .wanted) }
-                    }
-                }
-                Section(owned.isEmpty ? "Nothing here matches your collection" : "Already have (\(owned.count))") {
-                    ForEach(owned) { r in SpineRow(result: r, items: r.owned, style: .owned) }
-                }
-                if !unknown.isEmpty {
-                    Section {
-                        ForEach(unknown) { r in
-                            HStack {
-                                Text(r.text).font(.subheadline)
-                                Spacer()
-                                Link(destination: Self.searchURL(r.text)) { Image(systemName: "magnifyingglass") }
-                                    .accessibilityLabel("Search Discogs")
-                            }
-                        }
-                    } header: {
-                        Text("Read but not in your collection (\(unknown.count))")
-                    } footer: {
-                        Text("Spines the phone couldn't read clearly don't appear at all. If one is missing, take a closer photo or scan its barcode.")
-                    }
-                }
-            } else {
-                HStack { ProgressView(); Text("Reading spines…").foregroundStyle(.secondary) }
-            }
-        }
-        .navigationTitle("Stack check")
-        .navigationBarTitleDisplayMode(.inline)
-        .task {
-            let lines = await ImageTools.spineLines(photo.image)
-            results = index.checkSpines(lines)
-        }
-    }
-
-    static func searchURL(_ text: String) -> URL {
-        var c = URLComponents(string: "https://www.discogs.com/search/")!
-        c.queryItems = [URLQueryItem(name: "q", value: text), URLQueryItem(name: "type", value: "all")]
-        return c.url!
-    }
-}
-
-private struct SpineRow: View {
-    let result: SpineResult
-    let items: [LibraryItem]
-    let style: OwnershipBadge.Style
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let first = items.first {
-                Text("\(first.artist) – \(first.title)").font(.subheadline.bold())
-            }
-            OwnershipBadge(style: style, text: style == .wanted ? "Wanted" : "In collection")
-            Text(items.map(\.shortDescription).joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
-            Text("Read: “\(result.text)”").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 }

@@ -9,6 +9,7 @@ import CatalogCore
 final class LibraryStore {
     private(set) var library = Library()
     private(set) var index = LibraryIndex([])
+    private(set) var profile = TasteProfile([])
     private(set) var syncing = false
     private(set) var progress = ""
     private(set) var lastError: String?
@@ -58,19 +59,22 @@ final class LibraryStore {
     }
 
     /// Keep the cache current after adding something from this app.
-    func recordAdded(_ summary: ReleaseSummary) {
+    func recordAdded(_ summary: ReleaseSummary, kind: LibraryItem.Kind = .collection) {
         var lib = library
-        lib.items.append(LibraryItem(kind: .collection, releaseId: summary.id, masterId: summary.masterId,
+        lib.items.append(LibraryItem(kind: kind, releaseId: summary.id, masterId: summary.masterId,
                                      artist: summary.artists, title: summary.title, year: summary.year,
                                      formats: summary.formats.flatMap { $0.components(separatedBy: ", ") },
                                      catnos: summary.labels.compactMap { $0.components(separatedBy: " – ").last },
-                                     thumb: summary.thumbURL?.absoluteString))
+                                     thumb: summary.thumbURL?.absoluteString,
+                                     labels: summary.labels.compactMap { $0.components(separatedBy: " – ").first },
+                                     genres: summary.genres, styles: summary.styles))
         setLibrary(lib, save: true)
     }
 
     private func setLibrary(_ lib: Library, save: Bool) {
         library = lib
         index = LibraryIndex(lib.items)
+        profile = TasteProfile(lib.items)
         if save, let data = try? JSONEncoder().encode(lib) { try? data.write(to: fileURL, options: .atomic) }
     }
 }

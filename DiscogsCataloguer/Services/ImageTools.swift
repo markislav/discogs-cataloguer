@@ -33,22 +33,70 @@ enum ImageTools {
 
     /// Text with positions, read in three orientations (upright, and spines reading up or down).
     /// One array per orientation, for `LibraryIndex.checkSpines`.
-    static func spineLines(_ image: UIImage) async -> [[TextLine]] {
-        await Task.detached(priority: .userInitiated) {
-            guard let cg = ImageTools.normalized(image, maxDimension: 3000).cgImage else { return [] }
-            return [CGImagePropertyOrientation.up, .right, .left].map { orientation in
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.usesLanguageCorrection = false
-                request.minimumTextHeight = 0.012
-                try? VNImageRequestHandler(cgImage: cg, orientation: orientation, options: [:]).perform([request])
-                return (request.results ?? []).compactMap { obs -> TextLine? in
-                    guard let c = obs.topCandidates(1).first, c.confidence > 0.3 else { return nil }
-                    let b = obs.boundingBox
-                    return TextLine(text: c.string, midX: Double(b.midX), midY: Double(1 - b.midY), height: Double(b.height))
+    ///
+    /// Shelf photos hold dozens of thin spines, so the photo is read at full resolution and in
+    /// overlapping strips (each spine's text stays whole within a strip), with the three
+    /// orientations in parallel. `progress` goes from 0 to 1.
+    static func spineLines(_ image: UIImage, progress: @escaping @Sendable (Double) -> Void = { _ in }) async -> [[TextLine]] {
+        guard let cg = await Task.detached(priority: .userInitiated, operation: {
+            ImageTools.normalized(image, maxDimension: 6000).cgImage
+        }).value else { return [] }
+
+        let orientations: [CGImagePropertyOrientation] = [.up, .right, .left]
+        let strips = 5
+        let counter = ProgressCounter(total: orientations.count * strips, report: progress)
+        return await withTaskGroup(of: (Int, [TextLine]).self) { group in
+            for (i, orientation) in orientations.enumerated() {
+                group.addTask(priority: .userInitiated) {
+                    (i, readStrips(cg, orientation: orientation, strips: strips, counter: counter))
                 }
             }
-        }.value
+            var result = Array(repeating: [TextLine](), count: orientations.count)
+            for await (i, lines) in group { result[i] = lines }
+            return result
+        }
+    }
+
+    private static func readStrips(_ cg: CGImage, orientation: CGImagePropertyOrientation, strips: Int,
+                                   counter: ProgressCounter) -> [TextLine] {
+        var lines: [TextLine] = []
+        let step = 1.0 / Double(strips)
+        let pad = step * 0.25
+        for s in 0..<strips {
+            // Vision's region of interest is normalised, origin bottom-left, in the oriented image.
+            let start = max(0, Double(s) * step - pad)
+            let end = min(1, Double(s + 1) * step + pad)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            request.minimumTextHeight = 0
+            request.regionOfInterest = CGRect(x: 0, y: start, width: 1, height: end - start)
+            try? VNImageRequestHandler(cgImage: cg, orientation: orientation, options: [:]).perform([request])
+            for obs in request.results ?? [] {
+                guard let c = obs.topCandidates(1).first, c.confidence > 0.3 else { continue }
+                let b = obs.boundingBox
+                let midY = start + Double(b.midY) * (end - start)
+                lines.append(TextLine(text: c.string, midX: Double(b.midX), midY: 1 - midY,
+                                      height: Double(b.height) * (end - start)))
+            }
+            counter.tick()
+        }
+        return dedupe(lines)
+    }
+
+    /// Overlapping strips read the same text twice; keep one copy.
+    private static func dedupe(_ lines: [TextLine]) -> [TextLine] {
+        var kept: [TextLine] = []
+        for line in lines {
+            let key = line.text.lowercased().filter { $0.isLetter || $0.isNumber }
+            let duplicate = kept.contains { k in
+                k.text.lowercased().filter { $0.isLetter || $0.isNumber } == key
+                    && abs(k.midY - line.midY) < max(k.height, line.height)
+                    && abs(k.midX - line.midX) < 0.1
+            }
+            if !duplicate { kept.append(line) }
+        }
+        return kept
     }
 
     /// Barcodes and text from all photos, read on the phone (free).
@@ -79,5 +127,18 @@ enum ImageTools {
         await Task.detached(priority: .userInitiated) {
             photos.map { PhotoInput(label: $0.label, jpeg: ImageTools.normalized($0.image, maxDimension: 1280).jpegData(compressionQuality: 0.75) ?? Data()) }
         }.value
+    }
+}
+
+/// Thread-safe progress tally for the parallel text reading.
+final class ProgressCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = 0
+    let total: Int
+    let report: @Sendable (Double) -> Void
+    init(total: Int, report: @escaping @Sendable (Double) -> Void) { self.total = total; self.report = report }
+    func tick() {
+        lock.lock(); done += 1; let value = Double(done) / Double(total); lock.unlock()
+        report(value)
     }
 }

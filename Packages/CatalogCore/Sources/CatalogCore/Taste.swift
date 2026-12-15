@@ -1,0 +1,228 @@
+import Foundation
+
+/// What the owner collects, built from her Discogs collection and wantlist. All on the phone.
+public struct TasteProfile: Sendable {
+    public struct Count: Sendable, Equatable {
+        public let name: String
+        public let count: Int
+    }
+
+    public let collectionSize: Int
+    public let topArtists: [Count]
+    public let topStyles: [Count]
+    public let topLabels: [Count]
+
+    struct Artist: Sendable {
+        let name: String
+        let tokens: [String]
+        let owned: Int
+        let wanted: Int
+    }
+    private let artists: [Artist]
+    private let labelCounts: [String: Count]        // keyed by Norm.key
+    private let styleShare: [String: Double]        // style -> share of collection
+    private let genreShare: [String: Double]
+
+    /// Labels in nearly every collection; owning their records says little about taste.
+    static let majorLabels: Set<String> = Set(["Columbia", "Epic", "EMI", "Virgin", "Atlantic", "Warner Bros. Records",
+        "Warner Bros.", "Capitol Records", "RCA", "RCA Victor", "Polydor", "Island Records", "Mercury", "Geffen Records",
+        "Sony Music", "Universal", "Parlophone", "Elektra", "Reprise Records", "A&M Records", "Interscope Records",
+        "Arista", "MCA Records", "Decca", "Philips", "CBS", "Not On Label", "Sony BMG Music Entertainment",
+        "Universal Music", "Warner Music", "Def Jam Recordings", "Chrysalis"].map(Norm.key))
+
+    public init(_ items: [LibraryItem]) {
+        let owned = items.filter { $0.kind == .collection }
+        collectionSize = owned.count
+
+        var artistOwned: [String: (String, Int, Int)] = [:]
+        for item in items {
+            for name in item.artist.components(separatedBy: ", ") {
+                let tokens = Text.artistTokens(name)
+                guard !tokens.isEmpty else { continue }
+                let key = tokens.joined(separator: " ")
+                let display = name.replacingOccurrences(of: #"\s*\(\d+\)"#, with: "", options: .regularExpression)
+                var entry = artistOwned[key] ?? (display, 0, 0)
+                if item.kind == .collection { entry.1 += 1 } else { entry.2 += 1 }
+                artistOwned[key] = entry
+            }
+        }
+        artists = artistOwned.map { key, v in Artist(name: v.0, tokens: key.split(separator: " ").map(String.init), owned: v.1, wanted: v.2) }
+            .sorted { $0.tokens.joined().count > $1.tokens.joined().count }   // longest names first
+        topArtists = artists.filter { $0.owned > 0 }
+            .sorted { $0.owned != $1.owned ? $0.owned > $1.owned : $0.name < $1.name }
+            .prefix(40).map { Count(name: $0.name, count: $0.owned) }
+
+        var labels: [String: Count] = [:]
+        for item in owned {
+            for label in Set(item.labels) {
+                let key = Norm.key(label)
+                guard key.count >= 3, !Self.majorLabels.contains(key) else { continue }
+                labels[key] = Count(name: label, count: (labels[key]?.count ?? 0) + 1)
+            }
+        }
+        labelCounts = labels
+        topLabels = labels.values.filter { $0.count >= 2 }.sorted { $0.count > $1.count }.prefix(15).map { $0 }
+
+        func shares(_ values: (LibraryItem) -> [String]) -> ([String: Double], [Count]) {
+            var counts: [String: Int] = [:]
+            for item in owned { for v in Set(values(item)) { counts[v, default: 0] += 1 } }
+            let total = Double(max(owned.count, 1))
+            let top = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+                .prefix(20).map { Count(name: $0.key, count: $0.value) }
+            return (counts.mapValues { Double($0) / total }, top)
+        }
+        (styleShare, topStyles) = shares(\.styles)
+        genreShare = shares(\.genres).0
+    }
+
+    /// An artist she owns (or wants) whose whole name appears in the text.
+    public func knownArtist(in text: String) -> (name: String, owned: Int, wanted: Int)? {
+        let spine = Text.tokens(text, dropStopwords: false)
+        guard !spine.isEmpty else { return nil }
+        for a in artists {
+            // Very short names ("Yes", "Low", "X") match too much stray text.
+            guard a.tokens.joined().count >= 5 || a.tokens.count >= 2 else { continue }
+            if Text.coverage(a.tokens, in: spine) == 1 { return (a.name, a.owned, a.wanted) }
+        }
+        return nil
+    }
+
+    /// The independent label she collects most, among these.
+    public func favouriteLabel(among labels: [String]) -> Count? {
+        labels.compactMap { labelCounts[Norm.key($0)] }.filter { $0.count >= 3 }.max { $0.count < $1.count }
+    }
+
+    /// How much of her collection shares these styles (or, failing that, genres), 0…1, with the matching names.
+    public func affinity(styles: [String], genres: [String]) -> (share: Double, matched: [String]) {
+        let matchedStyles = Set(styles).compactMap { s in styleShare[s].map { (s, $0) } }
+            .filter { $0.1 >= 0.03 }.sorted { $0.1 > $1.1 }
+        if !matchedStyles.isEmpty {
+            return (min(1, matchedStyles.map(\.1).reduce(0, +)), matchedStyles.map(\.0))
+        }
+        let matchedGenres = Set(genres).compactMap { g in genreShare[g].map { (g, $0) } }.sorted { $0.1 > $1.1 }
+        return ((matchedGenres.first?.1 ?? 0) * 0.4, matchedGenres.prefix(1).map(\.0))
+    }
+
+    public func styleShare(_ style: String) -> Double { styleShare[style] ?? 0 }
+
+    /// Compact text summary for the optional Claude pick.
+    public func summary() -> String {
+        func list(_ c: [Count], percent: Bool = false) -> String {
+            c.map { percent ? "\($0.name) (\(Int((Double($0.count) / Double(max(collectionSize, 1)) * 100).rounded()))%)" : "\($0.name) (\($0.count))" }
+                .joined(separator: ", ")
+        }
+        return """
+        Collection size: \(collectionSize)
+        Most-collected artists: \(list(topArtists))
+        Most-collected styles: \(list(topStyles, percent: true))
+        Favourite independent labels: \(list(topLabels))
+        """
+    }
+}
+
+/// Why an unknown spine on the shelf might interest her.
+public struct ShelfFinding: Identifiable, Sendable, Equatable {
+    public let id: Int                  // SpineResult.id
+    public let spineText: String
+    /// The Discogs release the spine text most likely refers to, if a lookup found one.
+    public var release: Candidate?
+    public var lookedUp = false
+    /// Set when the lookup shows she already owns or wants this album (the spine text alone didn't match).
+    public var ownership: Ownership = .notOwned
+    public var score: Double = 0
+    public var reasons: [String] = []
+    public var collectible = false
+    public var claudeReason: String?
+
+    public var isWorthALook: Bool { score >= Recommender.threshold || claudeReason != nil }
+}
+
+public enum Recommender {
+    public static let threshold: Double = 25
+
+    /// Scores a spine she doesn't own. `release` is the Discogs match, if one was looked up.
+    public static func score(_ f: inout ShelfFinding, profile: TasteProfile) {
+        var score = 0.0
+        var reasons: [String] = []
+        let artistText = f.release?.title.components(separatedBy: " - ").first ?? f.spineText
+
+        if let a = profile.knownArtist(in: artistText) ?? profile.knownArtist(in: f.spineText) {
+            if a.owned > 0 {
+                score += min(45, 20 + 5 * Double(a.owned))
+                reasons.append("You have \(a.owned) \(a.owned == 1 ? "release" : "releases") by \(a.name)")
+            } else if a.wanted > 0 {
+                score += 25
+                reasons.append("\(a.name) is on your wantlist")
+            }
+        }
+        if let r = f.release {
+            if let label = profile.favouriteLabel(among: r.labels) {
+                score += min(20, 2 * Double(label.count))
+                reasons.append("You have \(label.count) releases on \(label.name)")
+            }
+            let (share, matched) = profile.affinity(styles: r.styles, genres: r.genres)
+            if share > 0, !matched.isEmpty {
+                score += min(30, share * 100)
+                if share >= 0.05 {
+                    reasons.append("Your taste: \(matched.prefix(2).joined(separator: ", ")) (\(Int((share * 100).rounded()))% of your collection)")
+                }
+            }
+            if let want = r.want, let have = r.have, want >= 300, Double(want) >= Double(have) * 0.8 {
+                f.collectible = true
+                score += 10
+                reasons.append("Collectors want it: \(want) want / \(have) have")
+            }
+        }
+        f.score = score
+        f.reasons = reasons
+    }
+
+    /// Does a Discogs search hit plausibly correspond to the spine text? (Free-text search is loose.)
+    public static func plausible(_ c: Candidate, for spineText: String) -> Bool {
+        let spine = Text.tokens(spineText, dropStopwords: false)
+        let hit = Text.tokens(c.title, dropStopwords: true)
+        guard !hit.isEmpty else { return false }
+        let coverage = Text.coverage(hit, in: spine)
+        let matchedChars = hit.filter { Set(spine).contains($0) }.joined().count
+        return coverage >= 0.6 && matchedChars >= 6
+    }
+}
+
+/// Looks up the spines she doesn't own on Discogs (free, ~1 request each, rate-limited to
+/// 60 a minute) and scores them against her taste. Spines with an offline signal go first.
+public actor ShelfAdvisor {
+    private let discogs: DiscogsSearching
+    private let index: LibraryIndex
+    private let profile: TasteProfile
+
+    public init(discogs: DiscogsSearching, index: LibraryIndex, profile: TasteProfile) {
+        self.discogs = discogs; self.index = index; self.profile = profile
+    }
+
+    /// Offline scores straight away, then refined as lookups complete. `onUpdate` gets the full list each time.
+    public func advise(_ spines: [SpineResult], maxLookups: Int = 40,
+                       onUpdate: @escaping @Sendable ([ShelfFinding]) -> Void) async -> [ShelfFinding] {
+        var findings = spines.filter { $0.matches.isEmpty }.map { s -> ShelfFinding in
+            var f = ShelfFinding(id: s.id, spineText: s.text)
+            Recommender.score(&f, profile: profile)
+            return f
+        }
+        onUpdate(findings)
+
+        let order = findings.indices
+            .filter { Text.tokens(findings[$0].spineText, dropStopwords: true).joined().count >= 6 }
+            .sorted { findings[$0].score != findings[$1].score ? findings[$0].score > findings[$1].score : $0 < $1 }
+        for i in order.prefix(maxLookups) {
+            if Task.isCancelled { break }
+            findings[i].lookedUp = true
+            if let hits = try? await discogs.searchCandidates(["q": findings[i].spineText, "per_page": "5"]),
+               let hit = hits.first(where: { Recommender.plausible($0, for: findings[i].spineText) }) {
+                findings[i].release = hit
+                findings[i].ownership = index.ownership(of: [hit])
+            }
+            Recommender.score(&findings[i], profile: profile)
+            onUpdate(findings)
+        }
+        return findings
+    }
+}

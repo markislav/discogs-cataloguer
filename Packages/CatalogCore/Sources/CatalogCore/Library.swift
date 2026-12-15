@@ -14,14 +14,40 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
     public let formats: [String]       // e.g. ["CD", "Album"]
     public let catnos: [String]
     public let thumb: String?
+    public var labels: [String] = []
+    public var genres: [String] = []
+    public var styles: [String] = []
 
     public var id: String { "\(kind.rawValue)-\(releaseId)" }
     public var primaryFormat: String { formats.first ?? "?" }
 
     public init(kind: Kind, releaseId: Int, masterId: Int?, artist: String, title: String, year: Int?,
-                formats: [String], catnos: [String], thumb: String?) {
+                formats: [String], catnos: [String], thumb: String?,
+                labels: [String] = [], genres: [String] = [], styles: [String] = []) {
         self.kind = kind; self.releaseId = releaseId; self.masterId = masterId; self.artist = artist
         self.title = title; self.year = year; self.formats = formats; self.catnos = catnos; self.thumb = thumb
+        self.labels = labels; self.genres = genres; self.styles = styles
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case kind, releaseId, masterId, artist, title, year, formats, catnos, thumb, labels, genres, styles
+    }
+
+    /// Tolerates caches saved by older versions (no labels/genres/styles).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        releaseId = try c.decode(Int.self, forKey: .releaseId)
+        masterId = try c.decodeIfPresent(Int.self, forKey: .masterId)
+        artist = try c.decode(String.self, forKey: .artist)
+        title = try c.decode(String.self, forKey: .title)
+        year = try c.decodeIfPresent(Int.self, forKey: .year)
+        formats = try c.decodeIfPresent([String].self, forKey: .formats) ?? []
+        catnos = try c.decodeIfPresent([String].self, forKey: .catnos) ?? []
+        thumb = try c.decodeIfPresent(String.self, forKey: .thumb)
+        labels = try c.decodeIfPresent([String].self, forKey: .labels) ?? []
+        genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
+        styles = try c.decodeIfPresent([String].self, forKey: .styles) ?? []
     }
 }
 
