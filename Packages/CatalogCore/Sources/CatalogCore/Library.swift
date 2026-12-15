@@ -2,7 +2,7 @@ import Foundation
 
 /// One release from the owner's Discogs collection or wantlist, cached on the phone
 /// so in-store checks work offline.
-public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
+public struct DiscogsItem: Codable, Sendable, Hashable, Identifiable {
     public enum Kind: String, Codable, Sendable { case collection, wantlist }
 
     public let kind: Kind
@@ -53,9 +53,9 @@ public struct LibraryItem: Codable, Sendable, Hashable, Identifiable {
 
 public struct Library: Codable, Sendable {
     public var username: String
-    public var items: [LibraryItem]
+    public var items: [DiscogsItem]
     public var syncedAt: Date?
-    public init(username: String = "", items: [LibraryItem] = [], syncedAt: Date? = nil) {
+    public init(username: String = "", items: [DiscogsItem] = [], syncedAt: Date? = nil) {
         self.username = username; self.items = items; self.syncedAt = syncedAt
     }
     public var collectionCount: Int { items.filter { $0.kind == .collection }.count }
@@ -65,11 +65,11 @@ public struct Library: Codable, Sendable {
 /// What the owner already has, for one release found by barcode.
 public enum Ownership: Sendable, Equatable {
     /// This exact release is in the collection.
-    case ownExact([LibraryItem])
+    case ownExact([DiscogsItem])
     /// Same album (Discogs master), different release: owned copies listed.
-    case ownAlbum([LibraryItem])
+    case ownAlbum([DiscogsItem])
     /// Not owned, but on the wantlist (exact release or same album).
-    case wanted([LibraryItem])
+    case wanted([DiscogsItem])
     case notOwned
 }
 
@@ -77,9 +77,9 @@ public enum Ownership: Sendable, Equatable {
 public struct SpineResult: Sendable, Identifiable, Equatable {
     public let id: Int
     public let text: String
-    public let matches: [LibraryItem]       // best first; empty = no match
-    public var owned: [LibraryItem] { matches.filter { $0.kind == .collection } }
-    public var wanted: [LibraryItem] { matches.filter { $0.kind == .wantlist } }
+    public let matches: [DiscogsItem]       // best first; empty = no match
+    public var owned: [DiscogsItem] { matches.filter { $0.kind == .collection } }
+    public var wanted: [DiscogsItem] { matches.filter { $0.kind == .wantlist } }
 }
 
 /// Recognised text with its position (Vision's normalised coordinates are fine).
@@ -94,19 +94,19 @@ public struct TextLine: Sendable {
 }
 
 public struct LibraryIndex: Sendable {
-    public let items: [LibraryItem]
-    private let byRelease: [Int: [LibraryItem]]
-    private let byMaster: [Int: [LibraryItem]]
+    public let items: [DiscogsItem]
+    private let byRelease: [Int: [DiscogsItem]]
+    private let byMaster: [Int: [DiscogsItem]]
     private let prepared: [Prepared]
 
     struct Prepared: Sendable {
-        let item: LibraryItem
+        let item: DiscogsItem
         let artist: [String]
         let title: [String]
         let catnoKeys: [String]
     }
 
-    public init(_ items: [LibraryItem]) {
+    public init(_ items: [DiscogsItem]) {
         self.items = items
         byRelease = Dictionary(grouping: items, by: \.releaseId)
         byMaster = Dictionary(grouping: items.filter { $0.masterId != nil }, by: { $0.masterId! })
@@ -135,7 +135,7 @@ public struct LibraryIndex: Sendable {
     /// Best ownership across all releases sharing a barcode.
     public func ownership(of candidates: [Candidate]) -> Ownership {
         let results = candidates.map { ownership(releaseId: $0.id, masterId: $0.masterId) }
-        func collect(_ pick: (Ownership) -> [LibraryItem]?) -> [LibraryItem] {
+        func collect(_ pick: (Ownership) -> [DiscogsItem]?) -> [DiscogsItem] {
             Array(Set(results.compactMap(pick).flatMap { $0 })).sorted { $0.releaseId < $1.releaseId }
         }
         let exact = collect { if case .ownExact(let i) = $0 { return i }; return nil }
@@ -150,12 +150,12 @@ public struct LibraryIndex: Sendable {
     // MARK: Spine text check (fuzzy, offline)
 
     /// Library items whose artist and title (or catalogue number) appear in `text`.
-    public func match(text: String, limit: Int = 3) -> [LibraryItem] {
+    public func match(text: String, limit: Int = 3) -> [DiscogsItem] {
         let spine = Text.tokens(text, dropStopwords: false)
         let spineKey = Norm.key(text)
         guard spine.count >= 1, spineKey.count >= 4 else { return [] }
 
-        var scored: [(LibraryItem, Double)] = []
+        var scored: [(DiscogsItem, Double)] = []
         for p in prepared {
             if p.catnoKeys.contains(where: { spineKey.contains($0) }) {
                 scored.append((p.item, 2)); continue

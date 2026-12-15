@@ -59,9 +59,9 @@ final class LibraryStore {
     }
 
     /// Keep the cache current after adding something from this app.
-    func recordAdded(_ summary: ReleaseSummary, kind: LibraryItem.Kind = .collection) {
+    func recordAdded(_ summary: ReleaseSummary, kind: DiscogsItem.Kind = .collection) {
         var lib = library
-        lib.items.append(LibraryItem(kind: kind, releaseId: summary.id, masterId: summary.masterId,
+        lib.items.append(DiscogsItem(kind: kind, releaseId: summary.id, masterId: summary.masterId,
                                      artist: summary.artists, title: summary.title, year: summary.year,
                                      formats: summary.formats.flatMap { $0.components(separatedBy: ", ") },
                                      catnos: summary.labels.compactMap { $0.components(separatedBy: " – ").last },

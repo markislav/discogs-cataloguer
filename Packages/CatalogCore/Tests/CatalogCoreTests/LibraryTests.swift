@@ -5,9 +5,9 @@ import FoundationNetworking
 #endif
 @testable import CatalogCore
 
-func item(_ id: Int, _ artist: String, _ title: String, master: Int? = nil, kind: LibraryItem.Kind = .collection,
-          formats: [String] = ["CD", "Album"], catnos: [String] = []) -> LibraryItem {
-    LibraryItem(kind: kind, releaseId: id, masterId: master, artist: artist, title: title, year: nil,
+func item(_ id: Int, _ artist: String, _ title: String, master: Int? = nil, kind: DiscogsItem.Kind = .collection,
+          formats: [String] = ["CD", "Album"], catnos: [String] = []) -> DiscogsItem {
+    DiscogsItem(kind: kind, releaseId: id, masterId: master, artist: artist, title: title, year: nil,
                 formats: formats, catnos: catnos, thumb: nil)
 }
 

@@ -132,9 +132,9 @@ public actor DiscogsClient {
     /// Every release in the user's collection (folder 0 = All) and wantlist, 100 per request.
     /// `progress` gets (loaded, total).
     public func library(username: String, progress: @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Library {
-        var items: [LibraryItem] = []
-        for (path, key, kind) in [("/users/\(username)/collection/folders/0/releases", "releases", LibraryItem.Kind.collection),
-                                  ("/users/\(username)/wants", "wants", LibraryItem.Kind.wantlist)] {
+        var items: [DiscogsItem] = []
+        for (path, key, kind) in [("/users/\(username)/collection/folders/0/releases", "releases", DiscogsItem.Kind.collection),
+                                  ("/users/\(username)/wants", "wants", DiscogsItem.Kind.wantlist)] {
             var page = 1
             var pages = 1
             repeat {
@@ -221,11 +221,11 @@ public actor DiscogsClient {
                          have: r["community"]?["have"]?.int, want: r["community"]?["want"]?.int)
     }
 
-    static func libraryItem(_ r: JSONValue, kind: LibraryItem.Kind) -> LibraryItem? {
+    static func libraryItem(_ r: JSONValue, kind: DiscogsItem.Kind) -> DiscogsItem? {
         let b = r["basic_information"] ?? r
         guard let id = b["id"]?.int ?? r["id"]?.int else { return nil }
         let formats = (b["formats"]?.array ?? []).flatMap { f in [f["name"]?.string].compactMap { $0 } + (f["descriptions"]?.stringArray ?? []) }
-        return LibraryItem(kind: kind, releaseId: id,
+        return DiscogsItem(kind: kind, releaseId: id,
                            masterId: b["master_id"]?.int.flatMap { $0 > 0 ? $0 : nil },
                            artist: (b["artists"]?.array ?? []).compactMap { $0["name"]?.string }.joined(separator: ", "),
                            title: b["title"]?.string ?? "",

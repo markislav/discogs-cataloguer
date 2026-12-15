@@ -106,9 +106,9 @@ final class ShelfSession: Identifiable, Hashable {
     init(first: CapturedPhoto) { firstPhoto = first }
 
     // Derived lists for the UI.
-    var wanted: [(SpineResult?, ShelfFinding?, [LibraryItem])] {
+    var wanted: [(SpineResult?, ShelfFinding?, [DiscogsItem])] {
         let fromSpines = spines.filter { $0.owned.isEmpty && !$0.wanted.isEmpty }.map { ($0 as SpineResult?, nil as ShelfFinding?, $0.wanted) }
-        let fromLookups = findings.compactMap { f -> (SpineResult?, ShelfFinding?, [LibraryItem])? in
+        let fromLookups = findings.compactMap { f -> (SpineResult?, ShelfFinding?, [DiscogsItem])? in
             if case .wanted(let items) = f.ownership { return (nil, f, items) }
             return nil
         }
@@ -118,7 +118,7 @@ final class ShelfSession: Identifiable, Hashable {
         findings.filter { $0.ownership == .notOwned && $0.isWorthALook }
             .sorted { ($0.claudeReason != nil ? 1 : 0, $0.score) > ($1.claudeReason != nil ? 1 : 0, $1.score) }
     }
-    var alreadyHave: [(text: String, items: [LibraryItem], otherPressing: Bool)] {
+    var alreadyHave: [(text: String, items: [DiscogsItem], otherPressing: Bool)] {
         spines.filter { !$0.owned.isEmpty }.map { ($0.text, $0.owned, false) }
             + findings.compactMap { f in
                 switch f.ownership {
@@ -389,7 +389,7 @@ struct OwnershipBadge: View {
     }
 }
 
-extension LibraryItem {
+extension DiscogsItem {
     var shortDescription: String {
         ([primaryFormat] + [year.map(String.init)].compactMap { $0 } + catnos.prefix(1)).joined(separator: " · ")
     }

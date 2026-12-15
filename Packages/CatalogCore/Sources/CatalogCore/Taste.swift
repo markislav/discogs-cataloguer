@@ -30,7 +30,7 @@ public struct TasteProfile: Sendable {
         "Arista", "MCA Records", "Decca", "Philips", "CBS", "Not On Label", "Sony BMG Music Entertainment",
         "Universal Music", "Warner Music", "Def Jam Recordings", "Chrysalis"].map(Norm.key))
 
-    public init(_ items: [LibraryItem]) {
+    public init(_ items: [DiscogsItem]) {
         let owned = items.filter { $0.kind == .collection }
         collectionSize = owned.count
 
@@ -63,7 +63,7 @@ public struct TasteProfile: Sendable {
         labelCounts = labels
         topLabels = labels.values.filter { $0.count >= 2 }.sorted { $0.count > $1.count }.prefix(15).map { $0 }
 
-        func shares(_ values: (LibraryItem) -> [String]) -> ([String: Double], [Count]) {
+        func shares(_ values: (DiscogsItem) -> [String]) -> ([String: Double], [Count]) {
             var counts: [String: Int] = [:]
             for item in owned { for v in Set(values(item)) { counts[v, default: 0] += 1 } }
             let total = Double(max(owned.count, 1))

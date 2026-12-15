@@ -6,13 +6,13 @@ import FoundationNetworking
 @testable import CatalogCore
 
 private func owned(_ id: Int, _ artist: String, _ title: String, labels: [String] = [], styles: [String] = [],
-                   genres: [String] = ["Electronic"], master: Int? = nil, kind: LibraryItem.Kind = .collection) -> LibraryItem {
-    LibraryItem(kind: kind, releaseId: id, masterId: master, artist: artist, title: title, year: nil, formats: ["CD"],
+                   genres: [String] = ["Electronic"], master: Int? = nil, kind: DiscogsItem.Kind = .collection) -> DiscogsItem {
+    DiscogsItem(kind: kind, releaseId: id, masterId: master, artist: artist, title: title, year: nil, formats: ["CD"],
                 catnos: [], thumb: nil, labels: labels, genres: genres, styles: styles)
 }
 
 final class TasteTests: XCTestCase {
-    let items: [LibraryItem] = [
+    let items: [DiscogsItem] = [
         owned(1, "Portishead", "Dummy", labels: ["Go! Beat"], styles: ["Trip Hop"], master: 10),
         owned(2, "Portishead", "Portishead", labels: ["Go! Beat"], styles: ["Trip Hop"]),
         owned(3, "Massive Attack", "Mezzanine", labels: ["Virgin"], styles: ["Trip Hop", "Downtempo"]),
@@ -95,7 +95,7 @@ final class TasteTests: XCTestCase {
 
     func testOldCacheDecodes() throws {
         let json = #"[{"kind":"collection","releaseId":1,"artist":"A","title":"T","formats":["CD"],"catnos":[]}]"#
-        let decoded = try JSONDecoder().decode([LibraryItem].self, from: Data(json.utf8))
+        let decoded = try JSONDecoder().decode([DiscogsItem].self, from: Data(json.utf8))
         XCTAssertEqual(decoded.first?.styles, [])
     }
 }
@@ -112,7 +112,7 @@ final class TastePickerTests: XCTestCase {
         let reply = #"{"content":[{"type":"text","text":"{\"picks\":[{\"spine_id\":3,\"reason\":\"Trip hop like your Portishead\"},{\"spine_id\":42,\"reason\":\"invented\"}]}"}],"stop_reason":"end_turn","usage":{"input_tokens":1500,"output_tokens":120}}"#
         let t = RecordingTransport([(200, reply)])
         let picker = ClaudeTastePicker(client: AnthropicClient(apiKey: "k", transport: t))
-        let profile = TasteProfile([LibraryItem(kind: .collection, releaseId: 1, masterId: nil, artist: "Portishead", title: "Dummy",
+        let profile = TasteProfile([DiscogsItem(kind: .collection, releaseId: 1, masterId: nil, artist: "Portishead", title: "Dummy",
                                                 year: nil, formats: [], catnos: [], thumb: nil, styles: ["Trip Hop"])])
         let (picks, cost) = try await picker.pick(profile: profile, spines: [(3, "LAMB FEAR OF FOURS"), (4, "NOW 44")])
         XCTAssertEqual(picks, [.init(spineId: 3, reason: "Trip hop like your Portishead")], "ids not on the shelf are dropped")
