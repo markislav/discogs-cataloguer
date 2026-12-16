@@ -22,18 +22,27 @@ public enum IdentifyStep: Sendable, Equatable {
 /// 3. questions are chosen by code from the differences between the remaining pressings.
 public actor Identifier {
     private let discogs: DiscogsSearching
-    private let reader: PhotoReading?
+    /// Tried in order, cheapest first, until the match is confident.
+    private let readers: [PhotoReading]
     public private(set) var evidence = Evidence()
     public private(set) var ranked: [Candidate] = []
     /// Dollars spent on Claude for this item.
     public private(set) var aiCost: Double = 0
     public private(set) var usedAI = false
+    /// Names of the readers that were asked ("Apple Intelligence", "Gemini").
+    public private(set) var helpedBy: [String] = []
+    /// The last reader's error, when every reader failed.
+    public private(set) var readerError: String?
     private var pool: [Int: Candidate] = [:]
     private var detailsFetched: Set<Int> = []
 
     public init(discogs: DiscogsSearching, reader: PhotoReading?) {
+        self.init(discogs: discogs, readers: reader.map { [$0] } ?? [])
+    }
+
+    public init(discogs: DiscogsSearching, readers: [PhotoReading]) {
         self.discogs = discogs
-        self.reader = reader
+        self.readers = readers
     }
 
     /// `onDevice` holds the barcodes and text the phone recognised. `photos` are only sent to
@@ -43,13 +52,27 @@ public actor Identifier {
         pool = [:]
         try await search()
         if Matcher.isConfident(ranked) { return step() }
-        if let reader, !photos.isEmpty {
-            let (facts, cost) = try await reader.read(photos, format: evidence.format)
-            aiCost += cost
+        guard !photos.isEmpty else { return step() }
+        var anyRead = false
+        for (i, reader) in readers.enumerated() {
+            if Matcher.isConfident(ranked) { break }
+            let facts: ItemFacts
+            do {
+                let (read, cost) = try await reader.read(photos, format: evidence.format)
+                facts = read
+                aiCost += cost
+            } catch {
+                // One helper failing (no signal, free limit used up) shouldn't stop the next.
+                readerError = error.localizedDescription
+                continue
+            }
+            anyRead = true
             usedAI = true
-            evidence.merge(facts)
+            helpedBy.append(reader.name)
+            evidence.merge(facts, overriding: i > 0)
             try await search()
         }
+        if anyRead { readerError = nil }
         return step()
     }
 

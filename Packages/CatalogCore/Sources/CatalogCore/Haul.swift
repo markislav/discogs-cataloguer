@@ -86,9 +86,9 @@ public enum HaulStatus: Sendable, Equatable {
 
 public enum HaulIdentifier {
     /// Free identification of one item: barcode, then cover text.
-    public static func identify(_ region: HaulRegion, discogs: DiscogsSearching, reader: PhotoReading? = nil,
+    public static func identify(_ region: HaulRegion, discogs: DiscogsSearching, readers: [PhotoReading] = [],
                                 photo: PhotoInput? = nil) async throws -> (HaulStatus, cost: Double) {
-        let id = Identifier(discogs: discogs, reader: reader)
+        let id = Identifier(discogs: discogs, readers: readers)
         let step = try await id.start(onDevice: Evidence(barcodes: region.barcodes, ocrText: region.text),
                                       photos: photo.map { [$0] } ?? [])
         let cost = await id.aiCost

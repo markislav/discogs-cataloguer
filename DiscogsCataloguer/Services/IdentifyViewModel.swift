@@ -17,6 +17,10 @@ final class IdentifyViewModel: Identifiable, Hashable {
     private(set) var stage: Stage = .working("Reading barcodes and text…")
     private(set) var aiCost: Double = 0
     private(set) var usedAI = false
+    /// Which helpers were asked, for the footer ("Apple Intelligence, Gemini").
+    private(set) var helpedBy: [String] = []
+    /// Why the helpers couldn't help (e.g. Gemini's free limit), if none could.
+    private(set) var helperError: String?
     /// Release chosen for adding, with full details loaded.
     var selected: ReleaseSummary?
     private(set) var ownedCopies = 0
@@ -38,7 +42,7 @@ final class IdentifyViewModel: Identifiable, Hashable {
     init(settings: AppSettings) {
         self.settings = settings
         self.discogs = settings.discogs()
-        self.identifier = Identifier(discogs: discogs, reader: settings.photoReader())
+        self.identifier = Identifier(discogs: discogs, readers: settings.photoReaders())
     }
 
     var isWorking: Bool { if case .working = stage { return true }; return false }
@@ -103,6 +107,8 @@ final class IdentifyViewModel: Identifiable, Hashable {
                 let step = try await body()
                 aiCost = await identifier.aiCost
                 usedAI = await identifier.usedAI
+                helpedBy = await identifier.helpedBy
+                helperError = await identifier.readerError
                 switch step {
                 case .needDetails: stage = .needDetails
                 case let .candidates(ranked, confident, question):

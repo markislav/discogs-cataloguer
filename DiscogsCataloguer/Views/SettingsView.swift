@@ -83,6 +83,20 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    SecureField("Gemini API key", text: $settings.geminiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if settings.geminiReady {
+                        Label("Gemini is on", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.owned)
+                    }
+                    Link("Get a free Gemini key", destination: URL(string: "https://aistudio.google.com/apikey")!)
+                } header: {
+                    Text("Gemini (optional, free)")
+                } footer: {
+                    Text("Gemini looks at the photos themselves when the phone and Apple Intelligence can't work out an item, and can read Chinese, Japanese and Korean covers. Make a key at Google AI Studio and don't add billing, so it can never charge. The free tier has a daily limit, and Google may use what's sent to improve its products. The key stays in this phone's Keychain.")
+                }
+
+                Section {
                     Toggle("Ask Claude when stuck", isOn: $settings.useClaude)
                     if settings.useClaude {
                         SecureField("Claude API key", text: $settings.anthropicKey)
@@ -93,7 +107,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Claude (optional, paid)")
                 } footer: {
-                    Text("Not needed. With a key, Claude looks at the photos themselves when nothing else works, and is used instead of Apple Intelligence. About a tenth of a cent each time, paid to Anthropic. The key stays in this phone's Keychain.")
+                    Text("Not needed. With a key, Claude is the last resort, after Apple Intelligence and Gemini. About a tenth of a cent each time, paid to Anthropic. The key stays in this phone's Keychain.")
                 }
 
                 Section {

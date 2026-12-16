@@ -5,6 +5,8 @@ import CatalogCore
 @Observable
 final class AppSettings {
     var anthropicKey: String { didSet { Keychain.set(anthropicKey, for: "anthropic") } }
+    /// Free Gemini API key (Google AI Studio, no billing): reads the photos when the phone can't.
+    var geminiKey: String { didSet { Keychain.set(geminiKey, for: "gemini") } }
     var discogsToken: String { didSet { Keychain.set(discogsToken, for: "discogs"); if oldValue != discogsToken { username = "" } } }
     var username: String { didSet { defaults.set(username, forKey: "discogsUsername") } }
     var defaultFolderId: Int { didSet { defaults.set(defaultFolderId, forKey: "defaultFolderId") } }
@@ -17,6 +19,7 @@ final class AppSettings {
 
     init() {
         anthropicKey = Keychain.get("anthropic")
+        geminiKey = Keychain.get("gemini")
         discogsToken = Keychain.get("discogs")
         username = UserDefaults.standard.string(forKey: "discogsUsername") ?? ""
         let folder = UserDefaults.standard.integer(forKey: "defaultFolderId")
@@ -31,12 +34,17 @@ final class AppSettings {
     var claudeReady: Bool { useClaude && !anthropicKey.isEmpty }
     var appleReady: Bool { useAppleIntelligence && AppleIntelligence.isAvailable }
 
-    /// Who helps when the free barcode and text pass isn't sure: Claude if she has set up a key
-    /// (it can see the photos), otherwise Apple Intelligence (free), otherwise nobody.
-    func photoReader() -> PhotoReading? {
-        if claudeReady { return ClaudePhotoReader(client: AnthropicClient(apiKey: anthropicKey)) }
-        if appleReady { return AppleTextReader() }
-        return nil
+    var geminiReady: Bool { !geminiKey.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Who helps when the free barcode and text pass isn't sure, tried in this order until one
+    /// is confident: Apple Intelligence (free, on the phone, text only), Gemini (free, sees the
+    /// photos), then Claude (paid, sees the photos).
+    func photoReaders() -> [PhotoReading] {
+        var readers: [PhotoReading] = []
+        if appleReady { readers.append(AppleTextReader()) }
+        if geminiReady { readers.append(GeminiPhotoReader(apiKey: geminiKey.trimmingCharacters(in: .whitespaces))) }
+        if claudeReady { readers.append(ClaudePhotoReader(client: AnthropicClient(apiKey: anthropicKey))) }
+        return readers
     }
 
     /// For one-item checks on the Check tab: Apple Intelligence tidies the cover text (free, works offline).

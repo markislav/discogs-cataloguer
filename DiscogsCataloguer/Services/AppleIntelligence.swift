@@ -103,6 +103,7 @@ enum AppleIntelligence {
 /// Lets Apple Intelligence stand in for Claude's photo read: it reads the photos' text on the phone,
 /// then tidies it into artist, title and catalogue number. Costs nothing.
 struct AppleTextReader: PhotoReading {
+    var name: String { "Apple Intelligence" }
     func read(_ photos: [PhotoInput], format: MediaFormat) async throws -> (ItemFacts, Double) {
         var lines: [String] = []
         for photo in photos {

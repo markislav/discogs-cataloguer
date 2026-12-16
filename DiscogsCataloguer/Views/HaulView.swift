@@ -53,17 +53,17 @@ final class HaulSession: Identifiable, Hashable {
         phase = .identifying(done: 0, of: rows.count)
 
         let discogs = settings.discogs()
-        let reader = settings.photoReader()
+        let readers = settings.photoReaders()
         for i in rows.indices {
             let region = rows[i].region
-            // Claude only for items with no barcode (barcoded ones just need a pressing picked).
-            let useReader = region.barcodes.isEmpty ? reader : nil
+            // AI helpers only for items with no barcode (barcoded ones just need a pressing picked).
+            let useReaders = region.barcodes.isEmpty ? readers : []
             var input: PhotoInput?
-            if useReader != nil {
+            if !useReaders.isEmpty {
                 input = await ImageTools.photoInputs([CapturedPhoto(label: "Front cover", image: rows[i].crop)]).first
             }
             do {
-                let (status, cost) = try await HaulIdentifier.identify(region, discogs: discogs, reader: useReader, photo: input)
+                let (status, cost) = try await HaulIdentifier.identify(region, discogs: discogs, readers: useReaders, photo: input)
                 aiCost += cost
                 set(status, at: i, store: store)
             } catch {

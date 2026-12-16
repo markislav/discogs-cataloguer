@@ -8,14 +8,21 @@ public struct PhotoInput: Sendable {
 }
 
 public protocol PhotoReading: Sendable {
+    /// Shown to the owner ("Read by Gemini").
+    var name: String { get }
     /// Reads printed facts off the photos. Returns the facts and the cost in US dollars.
     func read(_ photos: [PhotoInput], format: MediaFormat) async throws -> (ItemFacts, Double)
+}
+
+extension PhotoReading {
+    public var name: String { "AI" }
 }
 
 /// A single Claude call (Claude Haiku by default) that transcribes what is printed on the item
 /// into structured fields. No conversation, no tools, no Discogs data sent to the model:
 /// matching is done on the phone. Typically ~$0.001 per item.
 public struct ClaudePhotoReader: PhotoReading {
+    public var name: String { "Claude" }
     let client: AnthropicClient
     public init(client: AnthropicClient) { self.client = client }
 

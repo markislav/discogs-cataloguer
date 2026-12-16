@@ -32,8 +32,16 @@ public struct Evidence: Sendable, Equatable {
         self.ocrText = ocrText
     }
 
-    /// Merge in facts read from photos (by Claude or typed by the owner). Existing values win.
-    public mutating func merge(_ f: ItemFacts) {
+    /// Merge in facts read from photos (by an AI reader or typed by the owner). Existing values win,
+    /// unless `overriding` (a later, better reader correcting an earlier one).
+    public mutating func merge(_ f: ItemFacts, overriding: Bool = false) {
+        if overriding {
+            artist = f.artist.nonEmpty ?? artist
+            title = f.title.nonEmpty ?? title
+            label = f.label.nonEmpty ?? label
+            country = f.country.nonEmpty ?? country
+            year = f.year.nonEmpty ?? year
+        }
         artist = artist ?? f.artist.nonEmpty
         title = title ?? f.title.nonEmpty
         label = label ?? f.label.nonEmpty

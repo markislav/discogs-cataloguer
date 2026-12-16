@@ -10,7 +10,7 @@ struct IdentifyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 stageView
-                CostFooter(usedAI: model.usedAI, cost: model.aiCost)
+                CostFooter(helpedBy: model.helpedBy, cost: model.aiCost, error: model.helperError)
             }
             .padding()
         }
@@ -235,17 +235,23 @@ struct DetailsForm: View {
 }
 
 struct CostFooter: View {
-    let usedAI: Bool
+    let helpedBy: [String]
     let cost: Double
+    var error: String?
 
     var body: some View {
-        // Only worth mentioning when something was actually spent.
-        if usedAI {
-            Text(cost > 0 ? String(format: "Claude took a look · $%.4f", cost) : "Apple Intelligence helped · free")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .frame(maxWidth: .infinity, alignment: .center)
+        Group {
+            if !helpedBy.isEmpty {
+                Text("Helped by \(helpedBy.joined(separator: " and ")) · "
+                     + (cost > 0 ? String(format: "$%.4f", cost) : "free"))
+            } else if let error {
+                Text(error)
+            }
         }
+        .font(.caption2)
+        .foregroundStyle(.tertiary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 
