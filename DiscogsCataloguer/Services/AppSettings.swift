@@ -36,16 +36,20 @@ final class AppSettings {
 
     var geminiReady: Bool { !geminiKey.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// Who helps when the free barcode and text pass isn't sure, tried in this order until one
-    /// is confident: Apple Intelligence (free, on the phone, text only), Gemini (free, sees the
-    /// photos), then Claude (paid, sees the photos).
+    private func gemini() -> GeminiClient { GeminiClient(apiKey: geminiKey.trimmingCharacters(in: .whitespaces)) }
+
+    /// Who helps identify one item, in this order: Gemini (free, sees the photos), Apple Intelligence
+    /// (free, on the phone, works on the phone's text), then Claude (paid, sees the photos).
     func photoReaders() -> [PhotoReading] {
         var readers: [PhotoReading] = []
+        if geminiReady { readers.append(GeminiPhotoReader(client: gemini())) }
         if appleReady { readers.append(AppleTextReader()) }
-        if geminiReady { readers.append(GeminiPhotoReader(apiKey: geminiKey.trimmingCharacters(in: .whitespaces))) }
         if claudeReady { readers.append(ClaudePhotoReader(client: AnthropicClient(apiKey: anthropicKey))) }
         return readers
     }
+
+    /// Gemini listing every item in a shelf or haul photo, when set up.
+    func seenItemsReader() -> SeenItems? { geminiReady ? SeenItems(client: gemini()) : nil }
 
     /// For one-item checks on the Check tab: Apple Intelligence tidies the cover text (free, works offline).
     func coverReader() -> ItemCheck.CoverReader? {

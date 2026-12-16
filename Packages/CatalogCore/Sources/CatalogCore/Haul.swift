@@ -28,6 +28,7 @@ public struct HaulRegion: Sendable, Equatable {
     public var barcodes: [String]
     /// Text read inside the item, biggest first.
     public var text: String
+    public init(box: Box, barcodes: [String], text: String) { self.box = box; self.barcodes = barcodes; self.text = text }
 }
 
 /// Splits a flat-lay photo into items: each detected rectangle is an item, every barcode
@@ -86,14 +87,21 @@ public enum HaulStatus: Sendable, Equatable {
 
 public enum HaulIdentifier {
     /// Free identification of one item: barcode, then cover text.
+    /// `seen`: what Gemini read on this item, when the whole haul photo went to Gemini.
     public static func identify(_ region: HaulRegion, discogs: DiscogsSearching, readers: [PhotoReading] = [],
-                                photo: PhotoInput? = nil) async throws -> (HaulStatus, cost: Double) {
+                                photo: PhotoInput? = nil, seen: SeenItem? = nil) async throws -> (HaulStatus, cost: Double) {
         let id = Identifier(discogs: discogs, readers: readers)
-        let step = try await id.start(onDevice: Evidence(barcodes: region.barcodes, ocrText: region.text),
-                                      photos: photo.map { [$0] } ?? [])
+        var evidence = Evidence(barcodes: region.barcodes, ocrText: region.text)
+        if let seen { evidence.merge(seen.facts) }
+        let step = try await id.start(onDevice: evidence, photos: photo.map { [$0] } ?? [])
         let cost = await id.aiCost
-        guard case let .candidates(ranked, confident, _) = step, let top = ranked.first else { return (.notFound, cost) }
-        if confident || ranked.count == 1 { return (.identified(top), cost) }
+        guard case let .candidates(allRanked, confident, _) = step else { return (.notFound, cost) }
+        // When Gemini read the item, results that don't fit what's printed on it are out
+        // (a search for "Sammi" turning up Samm Henshaw).
+        let ranked = seen.map { s in allRanked.filter { Recommender.plausible($0, seen: s) || !$0.reasons.filter { $0.hasPrefix("Barcode") }.isEmpty } } ?? allRanked
+        guard let top = ranked.first else { return (.notFound, cost) }
+        if (confident && top.id == allRanked.first?.id) || ranked.count == 1 && seen == nil { return (.identified(top), cost) }
+        if seen != nil, ranked.count == 1 { return (.choose(ranked), cost) }
         // Text-only matches must name artist and title, or it's a guess the owner should see.
         let backed = ranked.filter { !$0.reasons.isEmpty }
         return (backed.isEmpty ? .notFound : .choose(Array(backed.prefix(10))), cost)

@@ -80,19 +80,19 @@ enum AppleIntelligence {
                 Her collection:
                 \(profile.summary())
 
-                Text read off spines on the shelf ("id: text"). It may contain errors and some lines aren't music. \
-                She owns none of these.
+                Albums found on the shelf ("id: artist - title"). She owns none of these.
                 \(list)
 
-                Pick up to 5 she would most likely enjoy. Only use ids from the list. For each give a reason of \
-                at most 12 words that mentions her collection, like "Trip hop like your Portishead". \
-                Return no picks if nothing fits.
+                Pick up to 3 she would most likely enjoy. Only pick ids from the list, and only real albums you \
+                know whose style really matches her most-collected styles. For each, give a reason of at most \
+                12 words, speaking to her as "you", naming an artist from her collection, like \
+                "Trip hop like your Portishead". Picking nothing is better than a weak pick.
                 """
             let result = try await session.respond(to: prompt, generating: PickList.self).content
             var seen = Set<Int>()
             return result.picks
                 .filter { valid.contains($0.spineId) && seen.insert($0.spineId).inserted && !$0.reason.trimmed.isEmpty }
-                .prefix(5)
+                .prefix(3)
                 .map { ClaudeTastePicker.Pick(spineId: $0.spineId, reason: $0.reason.trimmed) }
         }
         #endif

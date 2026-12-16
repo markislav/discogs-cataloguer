@@ -23,68 +23,41 @@ public enum GeminiError: LocalizedError, Equatable {
     }
 }
 
-/// Google Gemini reading the photos themselves, on the free tier of the Gemini API (no billing set
-/// up, so it can never charge). Same job as the Claude reader: transcribe what is printed on the item.
-public struct GeminiPhotoReader: PhotoReading {
-    /// Google's alias for its current Flash model, so the app keeps working as models are replaced.
-    public static let defaultModel = "gemini-flash-latest"
+/// Raw-HTTP client for the Gemini API's free tier (a key from Google AI Studio with no billing,
+/// so it can never charge).
+public struct GeminiClient: Sendable {
+    /// Google's alias for its current Flash-Lite model: the free tier allows far more of these a day
+    /// (hundreds) than of full Flash (tens), and reading printed text is well within it.
+    public static let defaultModel = "gemini-flash-lite-latest"
     /// Tried if the alias isn't offered to this key.
-    static let fallbackModel = "gemini-2.5-flash"
-    /// The free tier allows only a handful of requests a minute: pace a haul's items.
-    static let limiter = RateLimiter(capacity: 4, perSecond: 0.12)
+    static let fallbackModel = "gemini-2.5-flash-lite"
+    /// The free tier allows only a handful of requests a minute.
+    static let limiter = RateLimiter(capacity: 4, perSecond: 0.15)
 
-    public var name: String { "Gemini" }
     let apiKey: String
     let model: String
     let baseURL: URL
     let transport: HTTPTransport
 
-    public init(apiKey: String, model: String = GeminiPhotoReader.defaultModel,
+    public init(apiKey: String, model: String = GeminiClient.defaultModel,
                 baseURL: URL = URL(string: "https://generativelanguage.googleapis.com")!,
                 transport: HTTPTransport = URLSessionTransport()) {
         self.apiKey = apiKey; self.model = model; self.baseURL = baseURL; self.transport = transport
     }
 
-    static let schema: JSONValue = [
-        "type": "OBJECT",
-        "properties": [
-            "artist": ["type": "STRING"],
-            "title": ["type": "STRING"],
-            "label": ["type": "STRING"],
-            "catalog_numbers": ["type": "ARRAY", "items": ["type": "STRING"]],
-            "barcodes": ["type": "ARRAY", "items": ["type": "STRING"]],
-            "matrix_runout": ["type": "ARRAY", "items": ["type": "STRING"]],
-            "country": ["type": "STRING"],
-            "year": ["type": "STRING"],
-            "format": ["type": "STRING"],
-        ],
-        "required": ["artist", "title", "label", "catalog_numbers", "barcodes", "matrix_runout", "country", "year", "format"],
-    ]
-
-    public func read(_ photos: [PhotoInput], format: MediaFormat) async throws -> (ItemFacts, Double) {
+    /// One request with structured JSON output; returns the parsed JSON the model wrote.
+    public func generateJSON(parts: [JSONValue], schema: JSONValue) async throws -> JSONValue {
         guard !apiKey.isEmpty else { throw GeminiError.missingAPIKey }
-        var parts: [JSONValue] = []
-        for p in photos {
-            parts.append(["text": .string(p.label)])
-            parts.append(["inlineData": ["mimeType": "image/jpeg", "data": .string(p.jpeg.base64EncodedString())]])
-        }
-        var prompt = ClaudePhotoReader.instructions
-            + " Artist and title may be in any language or script: give them exactly as printed (for example Chinese characters), "
-            + "adding the romanised name too only if it is also printed."
-        if let f = format.discogsName { prompt += "\nThe owner says the format is \(f)." }
-        parts.append(["text": .string(prompt)])
         let body: JSONValue = [
             "contents": [["role": "user", "parts": .array(parts)]],
-            "generationConfig": ["responseMimeType": "application/json", "responseSchema": Self.schema, "temperature": 0],
+            "generationConfig": ["responseMimeType": "application/json", "responseSchema": schema, "temperature": 0],
         ]
-
         let response: JSONValue
         do {
             response = try await generate(body, model: model)
         } catch GeminiError.http(status: 404, _) where model != Self.fallbackModel {
             response = try await generate(body, model: Self.fallbackModel)
         }
-
         if let reason = response["promptFeedback"]?["blockReason"]?.string { throw GeminiError.blocked(reason.lowercased()) }
         guard let candidate = response["candidates"]?[0] else { throw GeminiError.malformedResponse }
         let text = (candidate["content"]?["parts"]?.array ?? [])
@@ -96,7 +69,11 @@ public struct GeminiPhotoReader: PhotoReading {
             throw GeminiError.malformedResponse
         }
         guard let json = try? JSONValue.parse(Data(text.utf8)) else { throw GeminiError.malformedResponse }
-        return (ClaudePhotoReader.facts(json), 0)
+        return json
+    }
+
+    static func image(_ jpeg: Data) -> JSONValue {
+        ["inlineData": ["mimeType": "image/jpeg", "data": .string(jpeg.base64EncodedString())]]
     }
 
     private func generate(_ body: JSONValue, model: String) async throws -> JSONValue {
@@ -123,6 +100,127 @@ public struct GeminiPhotoReader: PhotoReading {
                 continue
             default: throw GeminiError.http(status: response.statusCode, message: message)
             }
+        }
+    }
+}
+
+/// Gemini reading the photos of one item: transcribes what is printed, like the Claude reader.
+public struct GeminiPhotoReader: PhotoReading {
+    public var name: String { "Gemini" }
+    let client: GeminiClient
+    public init(client: GeminiClient) { self.client = client }
+    public init(apiKey: String, transport: HTTPTransport = URLSessionTransport()) {
+        client = GeminiClient(apiKey: apiKey, transport: transport)
+    }
+
+    static let schema: JSONValue = [
+        "type": "OBJECT",
+        "properties": [
+            "artist": ["type": "STRING"],
+            "title": ["type": "STRING"],
+            "label": ["type": "STRING"],
+            "catalog_numbers": ["type": "ARRAY", "items": ["type": "STRING"]],
+            "barcodes": ["type": "ARRAY", "items": ["type": "STRING"]],
+            "matrix_runout": ["type": "ARRAY", "items": ["type": "STRING"]],
+            "country": ["type": "STRING"],
+            "year": ["type": "STRING"],
+            "format": ["type": "STRING"],
+        ],
+        "required": ["artist", "title", "label", "catalog_numbers", "barcodes", "matrix_runout", "country", "year", "format"],
+    ]
+
+    public func read(_ photos: [PhotoInput], format: MediaFormat) async throws -> (ItemFacts, Double) {
+        var parts: [JSONValue] = []
+        for p in photos {
+            parts.append(["text": .string(p.label)])
+            parts.append(GeminiClient.image(p.jpeg))
+        }
+        var prompt = ClaudePhotoReader.instructions + " " + SeenItems.scriptRule
+        if let f = format.discogsName { prompt += "\nThe owner says the format is \(f)." }
+        parts.append(["text": .string(prompt)])
+        let json = try await client.generateJSON(parts: parts, schema: Self.schema)
+        return (ClaudePhotoReader.facts(json), 0)
+    }
+}
+
+/// One item Gemini saw in a photo of a shelf, a stack or a haul.
+public struct SeenItem: Sendable, Equatable {
+    public var artist: String
+    public var title: String
+    public var catno: String
+    public var barcode: String
+    public var format: String
+    /// Where it is in the photo (Vision coordinates: 0…1, origin bottom-left), when given.
+    public var box: Box?
+    public init(artist: String, title: String, catno: String = "", barcode: String = "", format: String = "", box: Box? = nil) {
+        self.artist = artist; self.title = title; self.catno = catno; self.barcode = barcode; self.format = format; self.box = box
+    }
+    /// "Artist – Title" (or whichever was read).
+    public var display: String { [artist, title].filter { !$0.isEmpty }.joined(separator: " – ") }
+    public var facts: ItemFacts {
+        ItemFacts(artist: artist, title: title, catalogNumbers: catno.isEmpty ? [] : [catno],
+                  barcodes: barcode.isEmpty ? [] : [barcode], format: format)
+    }
+}
+
+/// Gemini listing every item in one photo: one request however many items there are.
+public struct SeenItems: Sendable {
+    public enum Kind: Sendable { case shelf, haul }
+    let client: GeminiClient
+    public init(client: GeminiClient) { self.client = client }
+
+    static let scriptRule = "Artist and title may be in any language or script: give them exactly as printed "
+        + "(for example Chinese characters), and if a romanised name is also printed, give it after \" = \"."
+
+    static let schema: JSONValue = [
+        "type": "OBJECT",
+        "properties": [
+            "items": [
+                "type": "ARRAY",
+                "items": [
+                    "type": "OBJECT",
+                    "properties": [
+                        "artist": ["type": "STRING"],
+                        "title": ["type": "STRING"],
+                        "catalog_number": ["type": "STRING"],
+                        "barcode": ["type": "STRING"],
+                        "format": ["type": "STRING"],
+                        "box_2d": ["type": "ARRAY", "items": ["type": "INTEGER"]],
+                    ],
+                    "required": ["artist", "title", "catalog_number", "barcode", "format", "box_2d"],
+                ],
+            ],
+        ],
+        "required": ["items"],
+    ]
+
+    public func read(_ jpeg: Data, kind: Kind) async throws -> [SeenItem] {
+        let scene = kind == .shelf
+            ? "This is a photo of a shelf or stack of music and film items (CD, record, cassette, DVD) in a shop. Most show only their spines."
+            : "This is a photo of music and film items (CD, record, cassette, DVD) laid out flat, fronts or backs up."
+        let prompt = """
+            \(scene) List every item you can see, one entry per physical item, in order from top-left. \
+            For each give the artist and title printed on it, the catalogue number and barcode digits if legible, \
+            the format (Vinyl, CD, Cassette, DVD or ""), and box_2d: its bounding box as [ymin, xmin, ymax, xmax] \
+            scaled 0-1000. Only report text you can actually read on the item; use "" when unsure, and skip items \
+            with nothing legible. Don't add the record label as the artist. \(Self.scriptRule)
+            """
+        let json = try await client.generateJSON(parts: [GeminiClient.image(jpeg), ["text": .string(prompt)]], schema: Self.schema)
+        return Self.items(json)
+    }
+
+    static func items(_ json: JSONValue) -> [SeenItem] {
+        (json["items"]?.array ?? []).compactMap { j in
+            let artist = (j["artist"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = (j["title"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !artist.isEmpty || !title.isEmpty else { return nil }
+            var box: Box?
+            if let b = j["box_2d"]?.array?.compactMap({ $0.double }), b.count == 4, b[2] > b[0], b[3] > b[1] {
+                let (ymin, xmin, ymax, xmax) = (b[0] / 1000, b[1] / 1000, b[2] / 1000, b[3] / 1000)
+                box = Box(x: xmin, y: 1 - ymax, width: xmax - xmin, height: ymax - ymin)
+            }
+            return SeenItem(artist: artist, title: title, catno: j["catalog_number"]?.string ?? "",
+                            barcode: Norm.digits(j["barcode"]?.string ?? ""), format: j["format"]?.string ?? "", box: box)
         }
     }
 }

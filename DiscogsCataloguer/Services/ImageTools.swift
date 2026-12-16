@@ -34,8 +34,24 @@ enum ImageTools {
             .compactMap { $0.topCandidates(1).first?.string }
     }
 
-    /// A flat-lay haul photo split into items, each with its own cropped image.
-    static func haulRead(_ image: UIImage) async -> [(region: HaulRegion, crop: UIImage)] {
+    /// A photo sized for Gemini: big enough to read spines, small enough to send quickly on mobile data.
+    static func geminiJPEG(_ image: UIImage) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            ImageTools.normalized(image, maxDimension: 2400).jpegData(compressionQuality: 0.8)
+        }.value
+    }
+
+    /// Gemini lists the items in one photo. Nil when it couldn't (no key, no signal, limit reached),
+    /// with the reason.
+    static func seenItems(_ image: UIImage, reader: SeenItems, kind: SeenItems.Kind) async -> (items: [SeenItem]?, error: String?) {
+        guard let jpeg = await geminiJPEG(image) else { return (nil, nil) }
+        do { return (try await reader.read(jpeg, kind: kind), nil) }
+        catch { return (nil, error.localizedDescription) }
+    }
+
+    /// A flat-lay haul photo split into items, each with its own cropped image. With `seen` (Gemini's
+    /// list of the items and where they are), its boxes are used; otherwise rectangles are detected.
+    static func haulRead(_ image: UIImage, seen: [SeenItem]? = nil) async -> [(region: HaulRegion, crop: UIImage, seen: SeenItem?)] {
         await Task.detached(priority: .userInitiated) {
             let upright = ImageTools.normalized(image, maxDimension: 4000)
             guard let cg = upright.cgImage else { return [] }
@@ -55,25 +71,36 @@ enum ImageTools {
             try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([rects, codes, text])
 
             func box(_ r: CGRect) -> Box { Box(x: r.minX, y: r.minY, width: r.width, height: r.height) }
-            let regions = HaulLayout.regions(
-                rects: (rects.results ?? []).map { box($0.boundingBox) },
-                codes: (codes.results ?? []).compactMap { o in
-                    o.payloadStringValue.map { HaulLayout.Code(value: $0, box: box(o.boundingBox)) }
-                },
-                lines: (text.results ?? []).compactMap { o in
-                    o.topCandidates(1).first.map {
-                        TextLine(text: $0.string, midX: o.boundingBox.midX, midY: o.boundingBox.midY, height: o.boundingBox.height)
-                    }
-                })
+            let codeList = (codes.results ?? []).compactMap { o in
+                o.payloadStringValue.map { HaulLayout.Code(value: $0, box: box(o.boundingBox)) }
+            }
+            let lines = (text.results ?? []).compactMap { o in
+                o.topCandidates(1).first.map {
+                    TextLine(text: $0.string, midX: o.boundingBox.midX, midY: o.boundingBox.midY, height: o.boundingBox.height)
+                }
+            }
 
             let w = Double(cg.width), h = Double(cg.height)
-            return regions.map { r in
+            func crop(_ b: Box) -> UIImage {
                 // Vision's origin is bottom-left; image pixels start top-left.
-                let rect = CGRect(x: r.box.x * w, y: (1 - r.box.y - r.box.height) * h,
-                                  width: r.box.width * w, height: r.box.height * h).integral
-                let crop = cg.cropping(to: rect).map { UIImage(cgImage: $0) } ?? upright
-                return (r, crop)
+                let rect = CGRect(x: b.x * w, y: (1 - b.y - b.height) * h, width: b.width * w, height: b.height * h).integral
+                return cg.cropping(to: rect).map { UIImage(cgImage: $0) } ?? upright
             }
+
+            if let seen, !seen.isEmpty {
+                // Gemini's boxes; the phone's barcodes and text go to the item they sit on.
+                return seen.map { item in
+                    let b = item.box ?? Box(x: 0, y: 0, width: 1, height: 1)
+                    let inside = lines.filter { b.contains(x: $0.midX, y: $0.midY) }.sorted { $0.height > $1.height }
+                    let region = HaulRegion(box: b,
+                                            barcodes: codeList.filter { b.contains(x: $0.box.midX, y: $0.box.midY) }.map(\.value),
+                                            text: inside.map(\.text).joined(separator: "\n"))
+                    return (region, crop(b.grown(1.05)), item)
+                }
+            }
+
+            let regions = HaulLayout.regions(rects: (rects.results ?? []).map { box($0.boundingBox) }, codes: codeList, lines: lines)
+            return regions.map { r in (r, crop(r.box), nil) }
         }.value
     }
 

@@ -97,6 +97,8 @@ public struct SpineResult: Sendable, Identifiable, Equatable {
     public let id: Int
     public let text: String
     public let matches: [DiscogsItem]       // best first; empty = no match
+    /// Set when Gemini read the item: what it said is printed on it.
+    public var seen: SeenItem? = nil
     public var owned: [DiscogsItem] { matches.filter { $0.kind == .collection } }
     public var wanted: [DiscogsItem] { matches.filter { $0.kind == .wantlist } }
 }
@@ -209,7 +211,9 @@ public struct LibraryIndex: Sendable {
     public func match(text: String, limit: Int = 3) -> [DiscogsItem] {
         let spine = Text.tokens(text, dropStopwords: false)
         let spineKey = Norm.key(text)
-        guard spine.count >= 1, spineKey.count >= 4 else { return [] }
+        // Chinese, Japanese and Korean names are short in characters but say a lot.
+        let nonLatin = spine.joined().filter { !$0.isASCII }.count
+        guard spine.count >= 1, spineKey.count >= 4 || nonLatin >= 2 else { return [] }
 
         // Long digit runs on the spine: catalogue numbers, often with a misread last character
         // ("936245901Z" for 9362-45901-2).
@@ -242,6 +246,34 @@ public struct LibraryIndex: Sendable {
             return $0.0.releaseId < $1.0.releaseId
         }
         .prefix(limit).map(\.0)
+    }
+
+    /// Items Gemini listed in a photo, matched against the library, plus anything the phone's own
+    /// reading matched that Gemini missed. The phone's unmatched fragments are dropped: Gemini's
+    /// clean list replaces them.
+    public func checkSeen(_ seen: [SeenItem], ocr: [SpineResult]) -> [SpineResult] {
+        var results: [SpineResult] = []
+        var claimed = Set<String>()
+        var seenKeys = Set<String>()
+        for item in seen {
+            let key = (item.artist + "|" + item.title).lowercased()
+            guard seenKeys.insert(key).inserted else { continue }
+            var matches = match(text: [item.artist, item.title, item.catno].joined(separator: " "))
+            if !item.barcode.isEmpty {
+                matches += items.filter { i in i.catnos.contains { Norm.digits($0) == item.barcode } }
+            }
+            let fresh = matches.filter { !claimed.contains($0.id) }
+            fresh.forEach { claimed.insert($0.id) }
+            if !matches.isEmpty && fresh.isEmpty { continue }      // the same album read twice
+            results.append(SpineResult(id: results.count, text: item.display, matches: fresh, seen: item))
+        }
+        for r in ocr where !r.matches.isEmpty {
+            let fresh = r.matches.filter { !claimed.contains($0.id) }
+            guard !fresh.isEmpty else { continue }
+            fresh.forEach { claimed.insert($0.id) }
+            results.append(SpineResult(id: results.count, text: r.text, matches: fresh))
+        }
+        return results
     }
 
     /// Groups recognised text into spines (same band across the photo) and matches each one.

@@ -1,0 +1,104 @@
+import XCTest
+import Foundation
+@testable import CatalogCore
+
+final class SeenItemTests: XCTestCase {
+    private func item(_ id: Int, _ artist: String, _ title: String, catnos: [String] = [], kind: DiscogsItem.Kind = .collection) -> DiscogsItem {
+        DiscogsItem(kind: kind, releaseId: id, masterId: nil, artist: artist, title: title, year: nil,
+                    formats: ["CD"], catnos: catnos, thumb: nil)
+    }
+    private func candidate(_ id: Int, _ title: String) -> Candidate {
+        Candidate(id: id, title: title, country: "", year: "", formats: [], labels: [], catnos: [], identifiers: [])
+    }
+
+    func testParsesItemsAndConvertsBoxes() throws {
+        let json = try JSONValue.parse(Data(#"""
+        {"items":[
+          {"artist":"鄭秀文 = Sammi","title":"濃情","catalog_number":"0630-17219-4","barcode":"","format":"Cassette","box_2d":[100,50,900,350]},
+          {"artist":"","title":"","catalog_number":"","barcode":"","format":"","box_2d":[]},
+          {"artist":"Jet","title":"Get Born","catalog_number":"","barcode":"075596 2892 2","format":"CD","box_2d":[0,0,0,0]}
+        ]}
+        """#.utf8))
+        let items = SeenItems.items(json)
+        XCTAssertEqual(items.count, 2, "entries with nothing legible are skipped")
+        XCTAssertEqual(items[0].display, "鄭秀文 = Sammi – 濃情")
+        let box = try XCTUnwrap(items[0].box)
+        XCTAssertEqual(box.x, 0.05, accuracy: 1e-9)
+        XCTAssertEqual(box.y, 0.1, accuracy: 1e-9, "Gemini's top-left origin becomes Vision's bottom-left")
+        XCTAssertEqual(box.width, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(box.height, 0.8, accuracy: 1e-9)
+        XCTAssertNil(items[1].box, "an empty box is ignored")
+        XCTAssertEqual(items[1].barcode, "07559628922")
+    }
+
+    func testSeenItemsReplaceFragmentsButKeepPhoneMatches() {
+        let index = LibraryIndex([item(1, "Jet", "Get Born"), item(2, "Train", "Drops Of Jupiter"), item(3, "鄭秀文*", "濃情")])
+        let ocr = [
+            SpineResult(id: 0, text: "JET GET BORN", matches: [index.items[0]]),
+            SpineResult(id: 1, text: "TRAIN DROPS OF JUPITER", matches: [index.items[1]]),
+            SpineResult(id: 2, text: "nkie", matches: []),
+        ]
+        let seen = [SeenItem(artist: "Jet", title: "Get Born"), SeenItem(artist: "鄭秀文", title: "濃情"),
+                    SeenItem(artist: "Anastacia", title: "Anastacia")]
+        let results = index.checkSeen(seen, ocr: ocr)
+        XCTAssertEqual(results.map(\.text), ["Jet – Get Born", "鄭秀文 – 濃情", "Anastacia – Anastacia", "TRAIN DROPS OF JUPITER"])
+        XCTAssertEqual(results[1].matches.map(\.releaseId), [3], "Chinese names match her collection")
+        XCTAssertTrue(results[2].matches.isEmpty)
+        XCTAssertEqual(results[2].seen?.artist, "Anastacia")
+        XCTAssertEqual(Set(results.map(\.id)).count, results.count)
+    }
+
+    func testPlausibleWorksInAnyScript() {
+        let seen = SeenItem(artist: "鄭秀文 = Sammi Cheng", title: "濃情")
+        XCTAssertTrue(Recommender.plausible(candidate(1, "鄭秀文* - 濃情"), seen: seen))
+        XCTAssertTrue(Recommender.plausible(candidate(2, "Sammi Cheng - 濃情"), seen: seen))
+        XCTAssertFalse(Recommender.plausible(candidate(3, "Samm Henshaw - Samm Henshaw"), seen: seen))
+        XCTAssertFalse(Recommender.plausible(candidate(4, "鄭秀文* - 放低"), seen: seen))
+        XCTAssertEqual(Recommender.lookupQueries(seen: SeenItem(artist: "鄭秀文 = Sammi Cheng", title: "濃情", catno: "0630-17219-4")),
+                       [["catno": "0630-17219-4"], ["q": "鄭秀文 濃情"], ["q": "Sammi Cheng 濃情"]])
+    }
+
+    func testDisplayNameDropsDiscogsStar() {
+        XCTAssertEqual(DisplayName.clean("鄭秀文* - 濃情"), "鄭秀文 - 濃情")
+        XCTAssertEqual(DisplayName.clean("Prince And The Revolution*"), "Prince And The Revolution")
+        XCTAssertEqual(DisplayName.clean("*NSYNC"), "*NSYNC")
+    }
+
+    func testSingleCoverReadByGeminiFindsItOnDiscogs() async {
+        struct Search: DiscogsSearching {
+            func searchCandidates(_ params: [String: String]) async throws -> [Candidate] {
+                guard params["catno"] == "0630-17219-4" else { return [] }
+                return [Candidate(id: 99, title: "鄭秀文* - 濃情", country: "", year: "1996", formats: [], labels: [],
+                                  catnos: [], identifiers: [])]
+            }
+            func identifierValues(_ releaseId: Int) async throws -> [String] { [] }
+        }
+        let verdict = await ItemCheck.run(barcodes: [], coverText: "SAMMi\nUPC#0630-17219-4", index: LibraryIndex([]),
+                                          discogs: Search(), seen: SeenItem(artist: "鄭秀文", title: "濃情", catno: "0630-17219-4"))
+        XCTAssertEqual(verdict?.releaseId, 99)
+        XCTAssertEqual(verdict?.ownership, .notOwned)
+    }
+}
+
+final class HaulSeenTests: XCTestCase {
+    struct Search: DiscogsSearching {
+        let hits: [Candidate]
+        func searchCandidates(_ params: [String: String]) async throws -> [Candidate] { hits }
+        func identifierValues(_ releaseId: Int) async throws -> [String] { [] }
+    }
+    private func c(_ id: Int, _ title: String) -> Candidate {
+        Candidate(id: id, title: title, country: "", year: "", formats: ["Cassette"], labels: [], catnos: [], identifiers: [])
+    }
+
+    func testWrongArtistIsNeverReadyToAdd() async throws {
+        let region = HaulRegion(box: Box(x: 0, y: 0, width: 1, height: 1), barcodes: [], text: "SAMMI")
+        let seen = SeenItem(artist: "鄭秀文 = Sammi", title: "放低")
+        let (status, _) = try await HaulIdentifier.identify(region, discogs: Search(hits: [c(1, "Samm Henshaw - Samm Henshaw")]), seen: seen)
+        XCTAssertEqual(status, .notFound)
+
+        let (right, _) = try await HaulIdentifier.identify(region, discogs: Search(hits: [c(1, "Samm Henshaw - Samm Henshaw"), c(2, "鄭秀文* - 放低")]), seen: seen)
+        if case .identified(let top) = right { XCTAssertEqual(top.id, 2) }
+        else if case .choose(let options) = right { XCTAssertEqual(options.map(\.id), [2]) }
+        else { XCTFail("\(right)") }
+    }
+}

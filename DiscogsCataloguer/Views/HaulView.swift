@@ -12,6 +12,8 @@ final class HaulSession: Identifiable, Hashable {
         let id = UUID()
         let crop: UIImage
         let region: HaulRegion
+        /// What Gemini read on it, when the photo went to Gemini.
+        var seen: SeenItem?
         var status: HaulStatus?            // nil while still being looked up
         var ownership: Ownership = .notOwned
         var ticked = false
@@ -35,6 +37,8 @@ final class HaulSession: Identifiable, Hashable {
     private(set) var rows: [Row] = []
     private(set) var phase: Phase = .reading
     private(set) var aiCost: Double = 0
+    /// "Gemini read this photo", or why it couldn't.
+    private(set) var readNote: String?
     @ObservationIgnored private var started = false
 
     nonisolated static func == (a: HaulSession, b: HaulSession) -> Bool { a === b }
@@ -48,22 +52,32 @@ final class HaulSession: Identifiable, Hashable {
     func start(settings: AppSettings, store: LibraryStore) async {
         guard !started else { return }
         started = true
-        let found = await ImageTools.haulRead(photo.image)
-        rows = found.map { Row(crop: $0.crop, region: $0.region) }
+        // Gemini first: one request lists every item and where it is. The phone's own reading
+        // splits the photo itself if Gemini isn't set up or can't help.
+        var seen: [SeenItem]?
+        if let reader = settings.seenItemsReader() {
+            let result = await ImageTools.seenItems(photo.image, reader: reader, kind: .haul)
+            seen = result.items
+            readNote = result.items != nil ? "Gemini read this photo · free" : result.error
+        }
+        let found = await ImageTools.haulRead(photo.image, seen: seen)
+        rows = found.map { Row(crop: $0.crop, region: $0.region, seen: $0.seen) }
         phase = .identifying(done: 0, of: rows.count)
 
         let discogs = settings.discogs()
         let readers = settings.photoReaders()
         for i in rows.indices {
             let region = rows[i].region
-            // AI helpers only for items with no barcode (barcoded ones just need a pressing picked).
-            let useReaders = region.barcodes.isEmpty ? readers : []
+            // AI helpers only for items with no barcode (barcoded ones just need a pressing picked),
+            // and not again for items Gemini has already read.
+            let useReaders = region.barcodes.isEmpty && rows[i].seen == nil ? readers : []
             var input: PhotoInput?
             if !useReaders.isEmpty {
                 input = await ImageTools.photoInputs([CapturedPhoto(label: "Front cover", image: rows[i].crop)]).first
             }
             do {
-                let (status, cost) = try await HaulIdentifier.identify(region, discogs: discogs, readers: useReaders, photo: input)
+                let (status, cost) = try await HaulIdentifier.identify(region, discogs: discogs, readers: useReaders, photo: input,
+                                                                     seen: rows[i].seen)
                 aiCost += cost
                 set(status, at: i, store: store)
             } catch {
@@ -222,6 +236,9 @@ struct HaulView: View {
                       choose > 0 ? "\(choose) to pick a pressing" : nil,
                       unknown > 0 ? "\(unknown) not identified" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline)
+                if let note = session.readNote {
+                    Text(note).font(.caption2).foregroundStyle(.tertiary)
+                }
                 if session.aiCost > 0 {
                     Text(String(format: "Claude photo reads: $%.4f", session.aiCost)).font(.caption2).foregroundStyle(.tertiary)
                 }
@@ -327,7 +344,7 @@ private struct HaulRowView: View {
             HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Looking up…") }
                 .font(.caption).foregroundStyle(.secondary)
         case .choose(let options):
-            OwnershipBadge(style: .unknown, text: "\(options.count) pressings fit: tap to pick")
+            OwnershipBadge(style: .unknown, text: options.count == 1 ? "Check the pressing: tap" : "\(options.count) pressings fit: tap to pick")
         case .notFound:
             OwnershipBadge(style: .unknown, text: "Not identified: tap to fix")
         case .identified:

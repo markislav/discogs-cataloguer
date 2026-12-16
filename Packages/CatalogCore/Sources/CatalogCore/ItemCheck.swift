@@ -26,8 +26,8 @@ public enum ItemCheck {
 
     public static func run(barcodes: [String], coverText: String,
                            index: LibraryIndex, discogs: DiscogsSearching?,
-                           reader: CoverReader? = nil) async -> ItemVerdict? {
-        let codes = barcodes.map(Norm.digits).filter { $0.count >= 8 }
+                           reader: CoverReader? = nil, seen: SeenItem? = nil) async -> ItemVerdict? {
+        let codes = (barcodes + [seen?.barcode ?? ""]).map(Norm.digits).filter { $0.count >= 8 }
         if let discogs, !codes.isEmpty {
             let id = Identifier(discogs: discogs, reader: nil)
             if case .candidates(let ranked, _, _)? = try? await id.start(onDevice: Evidence(barcodes: codes), photos: []) {
@@ -39,6 +39,9 @@ public enum ItemCheck {
                 }
             }
         }
+
+        // Gemini read the cover: trust what it says is printed, before guessing from the phone's text.
+        if let seen, let verdict = await fromSeen(seen, index: index, discogs: discogs) { return verdict }
 
         let lines = CoverText.lines(coverText, limit: 3)
         guard !lines.isEmpty else { return nil }
@@ -78,5 +81,25 @@ public enum ItemCheck {
         guard let top = named.first else { return nil }
         return ItemVerdict(title: top.title, releaseId: top.id, alternatives: named,
                            ownership: index.ownership(of: named), source: .cover)
+    }
+
+    static func fromSeen(_ seen: SeenItem, index: LibraryIndex, discogs: DiscogsSearching?) async -> ItemVerdict? {
+        if let owned = index.checkSeen([seen], ocr: []).first?.matches.first {
+            return ItemVerdict(title: "\(owned.artist) - \(owned.title)", releaseId: owned.releaseId, alternatives: [],
+                               ownership: index.ownership(releaseId: owned.releaseId, masterId: owned.masterId),
+                               source: .library)
+        }
+        guard let discogs else { return nil }
+        for params in Recommender.lookupQueries(seen: seen) {
+            var query = params
+            query["per_page"] = "10"
+            guard let hits = try? await discogs.searchCandidates(query) else { return nil }
+            let fits = hits.filter { Recommender.plausible($0, seen: seen) }
+            if let top = fits.first {
+                return ItemVerdict(title: top.title, releaseId: top.id, alternatives: fits,
+                                   ownership: index.ownership(of: fits), source: .cover)
+            }
+        }
+        return nil
     }
 }

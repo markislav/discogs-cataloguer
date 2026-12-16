@@ -79,7 +79,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Smarter reading (free)")
                 } footer: {
-                    Text("Uses the AI built into the iPhone to make sense of messy cover and spine text, and to suggest picks from a shelf based on what you collect. Free, private and works with no signal.")
+                    Text("Uses the AI built into the iPhone to make sense of messy cover text when Gemini isn't available, and to suggest picks from a shelf based on what you collect. Free, private and works with no signal.")
                 }
 
                 Section {
@@ -91,9 +91,9 @@ struct SettingsView: View {
                     }
                     Link("Get a free Gemini key", destination: URL(string: "https://aistudio.google.com/apikey")!)
                 } header: {
-                    Text("Gemini (optional, free)")
+                    Text("Gemini (free, recommended)")
                 } footer: {
-                    Text("Gemini looks at the photos themselves when the phone and Apple Intelligence can't work out an item, and can read Chinese, Japanese and Korean covers. Make a key at Google AI Studio and don't add billing, so it can never charge. The free tier has a daily limit, and Google may use what's sent to improve its products. The key stays in this phone's Keychain.")
+                    Text("With a key, Gemini looks at every photo first: shelves, hauls and single items. It reads spines and covers far better than the phone alone, including Chinese, Japanese and Korean. With no signal, or once its daily limit is used up, the phone's own reading and Apple Intelligence take over. Make a key at Google AI Studio and don't add billing, so it can never charge. Google may use what's sent to improve its products. The key stays in this phone's Keychain.")
                 }
 
                 Section {
@@ -107,7 +107,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Claude (optional, paid)")
                 } footer: {
-                    Text("Not needed. With a key, Claude is the last resort, after Apple Intelligence and Gemini. About a tenth of a cent each time, paid to Anthropic. The key stays in this phone's Keychain.")
+                    Text("Not needed. With a key, Claude is the last resort, after Gemini and Apple Intelligence. About a tenth of a cent each time, paid to Anthropic. The key stays in this phone's Keychain.")
                 }
 
                 Section {

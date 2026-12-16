@@ -48,13 +48,22 @@ struct CrateStatsView: View {
 
             if !stats.formats.isEmpty {
                 Section("Formats") {
-                    Chart(stats.formats) { f in
-                        BarMark(x: .value("Records", f.count), y: .value("Format", f.name))
-                            .foregroundStyle(color(forFormat: f.name))
-                            .annotation(position: .trailing) { Text(f.count.formatted()).jCard() }
+                    let most = Double(stats.formats.map(\.count).max() ?? 1)
+                    ForEach(stats.formats) { f in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(f.name).font(.subheadline)
+                                Spacer()
+                                Text(f.count.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            GeometryReader { geo in
+                                Capsule().fill(color(forFormat: f.name))
+                                    .frame(width: max(6, geo.size.width * Double(f.count) / most))
+                            }
+                            .frame(height: 8)
+                        }
+                        .padding(.vertical, 2)
                     }
-                    .chartXAxis(.hidden)
-                    .frame(height: CGFloat(stats.formats.count) * 34 + 10)
                 }
             }
 

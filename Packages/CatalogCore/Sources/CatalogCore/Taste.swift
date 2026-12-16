@@ -209,6 +209,36 @@ public enum Recommender {
 
     /// Discogs queries for one spine, best first: the cleaned text, then without its last word
     /// (spines are often read cut off), then its first few words (two spines read as one line).
+    /// A Discogs result for an item whose artist and title Gemini read: most of the title's words,
+    /// and the artist's when given, must be in the result (works for any script).
+    public static func plausible(_ c: Candidate, seen: SeenItem) -> Bool {
+        let parts = c.title.components(separatedBy: " - ")
+        let resultArtist = Text.tokens(parts.count > 1 ? parts[0] : "", dropStopwords: false)
+        let resultTitle = Text.tokens(parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : c.title, dropStopwords: false)
+        let all = resultArtist + resultTitle
+        let artist = Text.artistTokens(seen.artist.components(separatedBy: " = ").first ?? seen.artist)
+        let title = Text.tokens(seen.title.components(separatedBy: " = ").first ?? seen.title, dropStopwords: true)
+        let romanArtist = seen.artist.components(separatedBy: " = ").dropFirst().first.map { Text.artistTokens($0) } ?? []
+        let artistOK = artist.isEmpty || Text.coverage(artist, in: all) >= 0.5
+            || (!romanArtist.isEmpty && Text.coverage(romanArtist, in: all) >= 0.5)
+        let titleOK = title.isEmpty ? Text.coverage(artist, in: resultTitle) >= 0.5 : Text.coverage(title, in: resultTitle) >= 0.5
+        return artistOK && titleOK
+    }
+
+    /// Discogs searches for an item Gemini read.
+    public static func lookupQueries(seen: SeenItem) -> [[String: String]] {
+        var out: [[String: String]] = []
+        let catno = seen.catno.trimmingCharacters(in: .whitespaces)
+        if Norm.key(catno).count >= 4, Norm.digits(catno).count >= 2 { out.append(["catno": catno]) }
+        let artist = seen.artist.components(separatedBy: " = ")
+        let title = seen.title.components(separatedBy: " = ")
+        out.append(["q": [artist[0], title[0]].filter { !$0.isEmpty }.joined(separator: " ")])
+        if artist.count > 1 || title.count > 1 {
+            out.append(["q": [artist.last!, title.last!].filter { !$0.isEmpty }.joined(separator: " ")])
+        }
+        return out
+    }
+
     public static func lookupQueries(_ spineText: String) -> [String] {
         var words: [String] = []
         for raw in spineText.split(whereSeparator: { $0.isWhitespace }) {
@@ -261,13 +291,32 @@ public actor ShelfAdvisor {
         }
         onUpdate(findings)
 
+        let seenBy = Dictionary(spines.compactMap { s in s.seen.map { (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
         let order = findings.indices
-            .filter { Text.tokens(findings[$0].spineText, dropStopwords: true).joined().count >= 6 }
+            .filter { seenBy[findings[$0].id] != nil || Text.tokens(findings[$0].spineText, dropStopwords: true).joined().count >= 6 }
             .sorted { findings[$0].score != findings[$1].score ? findings[$0].score > findings[$1].score : $0 < $1 }
         var calls = 0
         for i in order.prefix(maxLookups) {
             if Task.isCancelled { break }
             findings[i].lookedUp = true
+            if let seen = seenBy[findings[i].id] {
+                // Gemini read it: search by what's printed, and accept only results that fit it.
+                for params in Recommender.lookupQueries(seen: seen) where calls < maxLookups * 2 {
+                    calls += 1
+                    var query = params
+                    query["per_page"] = "5"
+                    guard let hits = try? await discogs.searchCandidates(query) else { break }
+                    if let hit = hits.first(where: { Recommender.plausible($0, seen: seen) }) {
+                        findings[i].release = hit
+                        findings[i].ownership = index.ownership(of: [hit])
+                        break
+                    }
+                    if Task.isCancelled { break }
+                }
+                Recommender.score(&findings[i], profile: profile)
+                onUpdate(findings)
+                continue
+            }
             // Fallback queries only while there's budget (Discogs allows 60 requests a minute).
             for q in Recommender.lookupQueries(findings[i].spineText) where calls < maxLookups * 2 {
                 calls += 1

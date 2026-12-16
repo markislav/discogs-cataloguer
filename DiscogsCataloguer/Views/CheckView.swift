@@ -238,6 +238,10 @@ final class ShelfSession: Identifiable, Hashable {
     @ObservationIgnored private var savedSummary: String?
     /// Called whenever something worth saving changes.
     @ObservationIgnored var onSave: ((ShelfSession) -> Void)?
+    /// What Gemini listed in each photo (by photo id); missing when it hasn't read that photo.
+    @ObservationIgnored private var seenByPhoto: [UUID: [SeenItem]] = [:]
+    /// "Gemini read this shelf", or why it couldn't.
+    private(set) var readNote: String?
 
     /// Checked with no signal: matched against the collection on the phone, Discogs lookups still to do.
     private(set) var waitingForSignal = false
@@ -291,10 +295,8 @@ final class ShelfSession: Identifiable, Hashable {
             await begin(store: store, settings: settings, online: true)
         } else {
             waitingForSignal = false
-            if verdict?.source != .library, let read = coverRead, read.looksLikeOneItem {
-                verdict = await ItemCheck.run(barcodes: read.barcodes, coverText: read.text,
-                                              index: store.index, discogs: settings.discogs(), reader: settings.coverReader())
-            }
+            await geminiCatchUp(store: store, settings: settings)
+            if verdict?.source != .library { await checkSingleItem(store: store, settings: settings, online: true) }
             finish(store: store, settings: settings, online: true)
         }
         await adviceTask?.value
@@ -365,6 +367,11 @@ final class ShelfSession: Identifiable, Hashable {
     private func read(_ photo: CapturedPhoto, store: LibraryStore, settings: AppSettings, online: Bool) async {
         photos.append(photo)
         phase = .reading(0)
+        // Gemini reads the photo (one request lists every item) while the phone does its own reading,
+        // which still counts with no signal and fills in anything Gemini missed.
+        let gemini = online ? settings.seenItemsReader() : nil
+        async let geminiRead: (items: [SeenItem]?, error: String?) = gemini == nil
+            ? (nil, nil) : ImageTools.seenItems(photo.image, reader: gemini!, kind: .shelf)
         // The first photo may be a single cover: read it as one item alongside the spine reading.
         let isFirst = photos.count == 1
         async let cover: ImageTools.CoverRead? = isFirst ? ImageTools.coverRead(photo.image) : nil
@@ -372,15 +379,51 @@ final class ShelfSession: Identifiable, Hashable {
             Task { @MainActor in self.phase = .reading(value) }
         }
         lines += newLines
-        spines = store.index.checkSpines(lines)
-        if let read = await cover, read.looksLikeOneItem {
+        let seen = await geminiRead
+        note(seen, for: photo)
+        recomputeSpines(store: store)
+        if isFirst, let read = await cover {
             coverRead = read
-            // With no signal only the collection on the phone is checked.
-            verdict = await ItemCheck.run(barcodes: read.barcodes, coverText: read.text,
-                                          index: store.index, discogs: online ? settings.discogs() : nil,
-                                          reader: settings.coverReader())
+            await checkSingleItem(store: store, settings: settings, online: online)
         }
         onSave?(self)
+    }
+
+    private func note(_ result: (items: [SeenItem]?, error: String?), for photo: CapturedPhoto) {
+        if let items = result.items {
+            seenByPhoto[photo.id] = items
+            readNote = "Gemini read \(photos.count == 1 ? "this photo" : "these photos") · free"
+        } else if let error = result.error {
+            readNote = error
+        }
+    }
+
+    private func recomputeSpines(store: LibraryStore) {
+        let ocr = store.index.checkSpines(lines)
+        let seen = photos.flatMap { seenByPhoto[$0.id] ?? [] }
+        spines = seen.isEmpty ? ocr : store.index.checkSeen(seen, ocr: ocr)
+    }
+
+    /// One item rather than a shelf? Gemini says so by listing just one; without Gemini, a barcode
+    /// or big lettering says so.
+    private func checkSingleItem(store: LibraryStore, settings: AppSettings, online: Bool) async {
+        guard photos.count == 1, let read = coverRead else { return }
+        let seen = seenByPhoto[photos[0].id]
+        if let seen, seen.count != 1 { verdict = nil; return }
+        guard seen != nil || read.looksLikeOneItem else { return }
+        // With no signal only the collection on the phone is checked.
+        verdict = await ItemCheck.run(barcodes: read.barcodes, coverText: read.text,
+                                      index: store.index, discogs: online ? settings.discogs() : nil,
+                                      reader: settings.coverReader(), seen: seen?.first)
+    }
+
+    /// Back online: Gemini reads the photos it hasn't seen yet.
+    private func geminiCatchUp(store: LibraryStore, settings: AppSettings) async {
+        guard let gemini = settings.seenItemsReader() else { return }
+        for photo in photos where seenByPhoto[photo.id] == nil {
+            note(await ImageTools.seenItems(photo.image, reader: gemini, kind: .shelf), for: photo)
+        }
+        recomputeSpines(store: store)
     }
 
     private func finish(store: LibraryStore, settings: AppSettings, online: Bool) {
@@ -417,7 +460,7 @@ final class ShelfSession: Identifiable, Hashable {
             if !Task.isCancelled {
                 phase = .done; _ = final; onSave?(self)
                 // Apple Intelligence is free and on the phone, so ask it for picks without waiting to be asked.
-                if settings.pickHelper == .apple, claudeState == .idle, !findings.isEmpty {
+                if settings.pickHelper == .apple, claudeState == .idle, findings.contains(where: { $0.release != nil }) {
                     await askForPicks(store: store, settings: settings)
                 }
             }
@@ -433,7 +476,9 @@ final class ShelfSession: Identifiable, Hashable {
         pickedBy = helper
         claudeState = .working
         // Best-guess spines first, so the on-device model's shorter list holds the likeliest ones.
-        let candidates = findings.filter { $0.ownership == .notOwned }
+        // The on-device model makes things up about unreadable fragments, so it only sees items
+        // identified on Discogs; Claude can cope with raw spine text.
+        let candidates = findings.filter { $0.ownership == .notOwned && (helper == .claude || $0.release != nil) }
             .sorted { ($0.release != nil ? 1 : 0, $0.score) > ($1.release != nil ? 1 : 0, $1.score) }
             .map { (id: $0.id, text: $0.release?.title ?? $0.spineText) }
         do {
@@ -497,6 +542,9 @@ struct ShelfCheckView: View {
                     .font(.footnote)
                 } else if !session.showsSingleItem {
                     statusView
+                }
+                if let note = session.readNote {
+                    Text(note).font(.caption2).foregroundStyle(.tertiary)
                 }
             }
 

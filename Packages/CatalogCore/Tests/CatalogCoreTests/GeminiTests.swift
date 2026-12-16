@@ -20,7 +20,7 @@ final class GeminiTests: XCTestCase {
         XCTAssertEqual(cost, 0)
 
         let r = t.requests[0]
-        XCTAssertEqual(r.url?.absoluteString, "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent")
+        XCTAssertEqual(r.url?.absoluteString, "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent")
         XCTAssertEqual(r.value(forHTTPHeaderField: "x-goog-api-key"), "g")
         let body = try JSONValue.parse(r.httpBody!)
         let parts = body["contents"]?[0]?["parts"]?.array ?? []
@@ -33,7 +33,7 @@ final class GeminiTests: XCTestCase {
     func testFallsBackWhenTheAliasIsMissing() async throws {
         let t = RecordingTransport([(404, #"{"error":{"message":"not found"}}"#), (200, reply)])
         _ = try await GeminiPhotoReader(apiKey: "g", transport: t).read([photo], format: .auto)
-        XCTAssertTrue(t.requests[1].url!.absoluteString.contains("gemini-2.5-flash:generateContent"))
+        XCTAssertTrue(t.requests[1].url!.absoluteString.contains("gemini-2.5-flash-lite:generateContent"))
     }
 
     func testFriendlyErrors() async {

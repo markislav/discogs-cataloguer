@@ -51,11 +51,14 @@ public actor Identifier {
         evidence = onDevice
         pool = [:]
         try await search()
-        if Matcher.isConfident(ranked) { return step() }
+        if Matcher.isConfident(ranked) && (!evidence.barcodes.isEmpty || readers.isEmpty || photos.isEmpty) { return step() }
         guard !photos.isEmpty else { return step() }
+        // With no barcode, the first helper (Gemini when set up) always looks: text alone can be
+        // confidently wrong. With a barcode, helpers only look if the barcode wasn't enough.
+        let askFirst = evidence.barcodes.isEmpty
         var anyRead = false
         for (i, reader) in readers.enumerated() {
-            if Matcher.isConfident(ranked) { break }
+            if Matcher.isConfident(ranked) && !(i == 0 && askFirst) { break }
             let facts: ItemFacts
             do {
                 let (read, cost) = try await reader.read(photos, format: evidence.format)
