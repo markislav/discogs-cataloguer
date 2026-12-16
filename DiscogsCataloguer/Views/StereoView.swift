@@ -1,9 +1,9 @@
 import SwiftUI
 import CatalogCore
 
-/// An illustration of her record corner (wall cassette, framed print, neon DJ cat, wall CD player,
-/// turntable) with a random record from her collection on the "Now playing" ledge and two CDs on
-/// the little wall shelves. Tap the scene for another pick, or the record for its details.
+/// An illustration of her record corner (framed print, neon record and DJ cat, the record clock,
+/// wall CD player, turntable and crates) with a random record from her collection on the "Now
+/// playing" ledge, a CD on the little wall shelf and another record facing out of a crate. Tap the scene for another pick, or the record for its details.
 struct StereoView: View {
     let items: [DiscogsItem]
     var onOpen: (DiscogsItem) -> Void = { _ in }
@@ -13,8 +13,8 @@ struct StereoView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
-    /// The scene is drawn on a 360 × 400 canvas and scaled to the width it's given.
-    private let canvas = CGSize(width: 360, height: 400)
+    /// The scene is drawn on a 360 × 430 canvas and scaled to the width it's given.
+    private let canvas = CGSize(width: 360, height: 430)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -60,7 +60,9 @@ struct StereoView: View {
         let vinyl = owned.filter { CrateStats.format(of: $0.formats) == "Vinyl" }
         let discs = owned.filter { CrateStats.format(of: $0.formats) == "CD" }
         let pick = (vinyl.isEmpty ? owned : vinyl).randomElement()
-        let cdPicks = Array((discs.isEmpty ? owned : discs).shuffled().prefix(2))
+        // The CD for the wall shelf, then another LP to face out of a crate.
+        let cdPicks = [(discs.isEmpty ? owned : discs).randomElement(),
+                       (vinyl.isEmpty ? owned : vinyl).filter { $0.id != pick?.id }.randomElement()].compactMap { $0 }
         withAnimation(animated && !reduceMotion ? .spring(duration: 0.5) : nil) {
             nowPlaying = pick
             cds = cdPicks
@@ -69,118 +71,164 @@ struct StereoView: View {
 
     // MARK: Scene
 
-    private var wall: Color { scheme == .dark ? Color(hex: 0x2B2430) : Color(hex: 0xEFE6DA) }
+    private var wall: Color { scheme == .dark ? Color(hex: 0x2B2A33) : Color(hex: 0xECEBF0) }
 
     private var scene: some View {
         ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [wall, wall.opacity(0.85)], startPoint: .top, endPoint: .bottom)
-            // A warm glow from the neon sign.
-            RadialGradient(colors: [Color(hex: 0xFF4FA3).opacity(0.2), .clear], center: UnitPoint(x: 0.82, y: 0.2),
-                           startRadius: 5, endRadius: 170)
+            LinearGradient(colors: [wall, wall.opacity(0.88)], startPoint: .top, endPoint: .bottom)
+            // Neon glow spilling onto the wall.
+            RadialGradient(colors: [Color(hex: 0x2F7BFF).opacity(0.22), .clear], center: UnitPoint(x: 0.4, y: 0.2),
+                           startRadius: 5, endRadius: 120)
+            RadialGradient(colors: [Color(hex: 0x3FE0E8).opacity(0.2), .clear], center: UnitPoint(x: 0.78, y: 0.55),
+                           startRadius: 5, endRadius: 130)
 
-            wallCassette.offset(x: 16, y: 16)
-            framedPrint.offset(x: 150, y: 12)
-            NeonCat().frame(width: 96, height: 128).offset(x: 250, y: 10)
+            framedPrint.offset(x: 16, y: 44)
+            NeonRecord().frame(width: 96, height: 96).offset(x: 98, y: 38)
+            recordClock.offset(x: 214, y: 6)
+            goldDisc.offset(x: 212, y: 130)
+            badge.offset(x: 234, y: 128)
+            MiniGuitar().frame(width: 52, height: 56).offset(x: 266, y: 96)
+            mediaPass.offset(x: 322, y: 116)
 
-            nowPlayingLedge.offset(x: 20, y: 104)
-            cdShelf(cds.first).offset(x: 160, y: 122)
-            cdShelf(cds.dropFirst().first).offset(x: 160, y: 186)
-            wallCDPlayer.offset(x: 236, y: 150)
+            speakerBar.offset(x: 4, y: 158)
+            nowPlayingLedge.offset(x: 22, y: 156)
+            cdShelf(cds.first).offset(x: 152, y: 160)
+            wallCDPlayer.offset(x: 148, y: 222)
+            NeonCat().frame(width: 104, height: 136).offset(x: 236, y: 166)
 
-            sideboard.offset(x: 0, y: 286)
-            crate.offset(x: 226, y: 232)
-            turntable.offset(x: 10, y: 252)
+            sideboard.offset(x: 0, y: 320)
+            crate(sleeves: 11).offset(x: 180, y: 270)
+            crate(sleeves: 11, coverOf: cds.dropFirst().first).offset(x: 270, y: 270)
+            preamp.offset(x: 170, y: 322)
+            turntable.offset(x: 4, y: 282)
         }
     }
-
-    /// The big wall cassette: shell, label with writing lines, two reel windows, screws.
-    private var wallCassette: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 7).fill(Color(hex: 0x3B3B40))
-            RoundedRectangle(cornerRadius: 7).strokeBorder(Color(hex: 0x4E4E55), lineWidth: 1.5)
-            // Label.
-            RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0xE9E2D4)).frame(width: 96, height: 40).offset(y: -9)
-            VStack(spacing: 4) {
-                Rectangle().fill(Color(hex: 0xE85B4A)).frame(width: 96, height: 5)
-                Rectangle().fill(Color(hex: 0xB9B1A3)).frame(width: 80, height: 1)
-            }
-            .offset(y: -22)
-            // Reel window.
-            RoundedRectangle(cornerRadius: 5).fill(Color(hex: 0x2A2A2E)).frame(width: 62, height: 16).offset(y: -3)
-            HStack(spacing: 22) {
-                reel; reel
-            }
-            .offset(y: -3)
-            // Head opening at the bottom.
-            Trapezoid().fill(Color(hex: 0x2F2F34)).frame(width: 66, height: 15).offset(y: 24)
-            Group {
-                screw.offset(x: -53, y: -32); screw.offset(x: 53, y: -32)
-                screw.offset(x: -53, y: 31); screw.offset(x: 53, y: 31)
-            }
-        }
-        .frame(width: 120, height: 76)
-        .shadow(color: .black.opacity(0.3), radius: 5, y: 3)
-    }
-
-    private var reel: some View {
-        ZStack {
-            Circle().fill(Color(hex: 0xF2EEE6)).frame(width: 13, height: 13)
-            Circle().fill(Color(hex: 0x2A2A2E)).frame(width: 6, height: 6)
-        }
-    }
-
-    private var screw: some View { Circle().fill(Color(hex: 0x6A6A72)).frame(width: 3.5, height: 3.5) }
 
     /// The framed print: a woman sitting cross-legged, holding a red record up in front of her face.
     private var framedPrint: some View {
         let ink = Color(hex: 0x2F2C33)
         return ZStack {
             Rectangle().fill(Color(hex: 0x1C1A1E))
-            Rectangle().fill(Color(hex: 0xF7F3EC)).padding(5)
+            Rectangle().fill(Color(hex: 0xF4EEE3)).padding(4)
             Canvas { ctx, _ in
                 // Torso and crossed legs.
                 var body = Path()
-                body.move(to: CGPoint(x: 31, y: 52)); body.addLine(to: CGPoint(x: 47, y: 52))
-                body.addLine(to: CGPoint(x: 50, y: 74)); body.addLine(to: CGPoint(x: 28, y: 74)); body.closeSubpath()
+                body.move(to: CGPoint(x: 28, y: 50)); body.addLine(to: CGPoint(x: 42, y: 50))
+                body.addLine(to: CGPoint(x: 45, y: 70)); body.addLine(to: CGPoint(x: 25, y: 70)); body.closeSubpath()
                 ctx.fill(body, with: .color(ink))
                 var legs = Path()
-                legs.move(to: CGPoint(x: 16, y: 84)); legs.addQuadCurve(to: CGPoint(x: 39, y: 74), control: CGPoint(x: 22, y: 74))
-                legs.addQuadCurve(to: CGPoint(x: 62, y: 84), control: CGPoint(x: 56, y: 74))
-                legs.addQuadCurve(to: CGPoint(x: 16, y: 84), control: CGPoint(x: 39, y: 92))
+                legs.move(to: CGPoint(x: 12, y: 80)); legs.addQuadCurve(to: CGPoint(x: 35, y: 70), control: CGPoint(x: 18, y: 70))
+                legs.addQuadCurve(to: CGPoint(x: 58, y: 80), control: CGPoint(x: 52, y: 70))
+                legs.addQuadCurve(to: CGPoint(x: 12, y: 80), control: CGPoint(x: 35, y: 88))
                 ctx.fill(legs, with: .color(ink.opacity(0.85)))
                 // Arms up to the record.
                 var arms = Path()
-                arms.move(to: CGPoint(x: 31, y: 54)); arms.addQuadCurve(to: CGPoint(x: 30, y: 32), control: CGPoint(x: 20, y: 46))
-                arms.move(to: CGPoint(x: 47, y: 54)); arms.addQuadCurve(to: CGPoint(x: 48, y: 32), control: CGPoint(x: 58, y: 46))
-                ctx.stroke(arms, with: .color(ink), lineWidth: 1.6)
+                arms.move(to: CGPoint(x: 28, y: 52)); arms.addQuadCurve(to: CGPoint(x: 26, y: 30), control: CGPoint(x: 18, y: 44))
+                arms.move(to: CGPoint(x: 42, y: 52)); arms.addQuadCurve(to: CGPoint(x: 44, y: 30), control: CGPoint(x: 52, y: 44))
+                ctx.stroke(arms, with: .color(ink), lineWidth: 1.4)
                 // The record, with a few rays.
-                ctx.fill(Path(ellipseIn: CGRect(x: 26, y: 18, width: 26, height: 26)), with: .color(Color(hex: 0xE85B4A)))
-                ctx.fill(Path(ellipseIn: CGRect(x: 36.5, y: 28.5, width: 5, height: 5)), with: .color(ink))
+                ctx.fill(Path(ellipseIn: CGRect(x: 23, y: 17, width: 24, height: 24)), with: .color(Color(hex: 0xE5583F)))
+                ctx.stroke(Path(ellipseIn: CGRect(x: 28, y: 22, width: 14, height: 14)), with: .color(ink.opacity(0.35)), lineWidth: 0.6)
+                ctx.fill(Path(ellipseIn: CGRect(x: 32.5, y: 26.5, width: 5, height: 5)), with: .color(ink))
                 var rays = Path()
-                for (a, b) in [(CGPoint(x: 22, y: 16), CGPoint(x: 19, y: 13)), (CGPoint(x: 56, y: 16), CGPoint(x: 59, y: 13)),
-                               (CGPoint(x: 39, y: 13), CGPoint(x: 39, y: 9))] {
+                for (a, b) in [(CGPoint(x: 18, y: 15), CGPoint(x: 15, y: 12)), (CGPoint(x: 52, y: 15), CGPoint(x: 55, y: 12)),
+                               (CGPoint(x: 35, y: 12), CGPoint(x: 35, y: 8))] {
                     rays.move(to: a); rays.addLine(to: b)
                 }
                 ctx.stroke(rays, with: .color(ink.opacity(0.7)), lineWidth: 1)
             }
-            .frame(width: 78, height: 104)
+            .frame(width: 70, height: 96)
         }
-        .frame(width: 78, height: 104)
+        .frame(width: 70, height: 96)
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
     }
 
-    private var nowPlayingLedge: some View {
+    /// The marbled pink record clock, telling the real time.
+    private var recordClock: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { t in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: t.date)
+            let minutes = Double(parts.minute ?? 0)
+            let hours = Double((parts.hour ?? 0) % 12) + minutes / 60
+            ZStack {
+                Circle().fill(AngularGradient(colors: [Color(hex: 0xE7A6C6), Color(hex: 0xC77DB0), Color(hex: 0xB9A4DE),
+                                                       Color(hex: 0xEFB3C9), Color(hex: 0xD98AB6), Color(hex: 0xA9B7E6),
+                                                       Color(hex: 0xE7A6C6)], center: .center))
+                    .opacity(0.9)
+                Circle().fill(RadialGradient(colors: [.white.opacity(0.25), .clear], center: UnitPoint(x: 0.3, y: 0.3),
+                                             startRadius: 0, endRadius: 60))
+                Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1)
+                Circle().fill(Color(hex: 0xFAF8F6)).frame(width: 50, height: 50)
+                ForEach(0..<12, id: \.self) { i in
+                    Rectangle().fill(Color(hex: 0x3A3540)).frame(width: 1, height: i % 3 == 0 ? 4 : 2.5)
+                        .offset(y: -21).rotationEffect(.degrees(Double(i) * 30))
+                }
+                Capsule().fill(Color(hex: 0xF4F1EE)).frame(width: 2.5, height: 36).offset(y: -15)
+                    .rotationEffect(.degrees(minutes * 6))
+                    .shadow(color: .black.opacity(0.25), radius: 0.5)
+                Capsule().fill(Color(hex: 0xF4F1EE)).frame(width: 3, height: 24).offset(y: -9)
+                    .rotationEffect(.degrees(hours * 30))
+                    .shadow(color: .black.opacity(0.25), radius: 0.5)
+                Circle().fill(Color(hex: 0x3A3540)).frame(width: 3, height: 3)
+            }
+            .frame(width: 116, height: 116)
+            .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+        }
+    }
+
+    private var goldDisc: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 1).fill(Color(hex: 0x16151A))
+            Circle().fill(LinearGradient(colors: [Color(hex: 0xF4D27A), Color(hex: 0xB8892E)], startPoint: .topLeading,
+                                         endPoint: .bottomTrailing))
+                .frame(width: 11, height: 11).offset(y: -2)
+            Rectangle().fill(Color(hex: 0xC9A24A)).frame(width: 10, height: 1.5).offset(y: 7)
+        }
+        .frame(width: 17, height: 22)
+        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+    }
+
+    private var badge: some View {
+        ZStack {
+            Circle().fill(Color(hex: 0x241E22))
+            Circle().fill(LinearGradient(colors: [Color(hex: 0x9B3B33), Color(hex: 0x3A2A2C)], startPoint: .top, endPoint: .bottom))
+                .padding(3)
+            Rectangle().fill(Color(hex: 0xF0E4D8).opacity(0.8)).frame(width: 16, height: 2).offset(y: 5)
+            Rectangle().fill(Color(hex: 0xF0E4D8).opacity(0.6)).frame(width: 10, height: 1.5).offset(y: -4)
+        }
+        .frame(width: 28, height: 28)
+        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+    }
+
+    private var mediaPass: some View {
         VStack(spacing: 2) {
+            Rectangle().fill(Color(hex: 0xE04A6A)).frame(height: 8)
+            Rectangle().fill(Color(hex: 0x2A2328)).frame(height: 5)
+            Rectangle().fill(Color(hex: 0xE04A6A)).frame(height: 10)
+        }
+        .padding(2)
+        .background(Color(hex: 0xF7E9EE))
+        .frame(width: 18, height: 30)
+        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+    }
+
+    private var speakerBar: some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(LinearGradient(colors: [.white, Color(hex: 0xDADADF)], startPoint: .leading, endPoint: .trailing))
+            .frame(width: 10, height: 92)
+            .shadow(color: .black.opacity(0.2), radius: 3, x: 1, y: 2)
+    }
+
+    private var nowPlayingLedge: some View {
+        VStack(spacing: 3) {
             CoverImage(url: nowPlaying?.thumb.flatMap(URL.init(string:)), title: nowPlaying?.displayTitle ?? "Now playing",
-                       size: 116, cornerRadius: 2)
+                       size: 112, cornerRadius: 2)
                 .id(nowPlaying?.id)
                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 4)
             Text("NOW PLAYING")
-                .font(.system(size: 14, weight: .black, design: .rounded))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.35), radius: 0, x: 1, y: 1.5)
-            Rectangle().fill(.white.opacity(0.7)).frame(width: 124, height: 3)
+                .font(.system(size: 13, weight: .heavy, design: .default))
+                .foregroundStyle(scheme == .dark ? Color.white : Color(hex: 0x1C1A1E))
+                .shadow(color: .black.opacity(0.2), radius: 0, x: 0.5, y: 1)
         }
         .onTapGesture { if let nowPlaying { onOpen(nowPlaying) } }
     }
@@ -195,131 +243,214 @@ struct StereoView: View {
         .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
     }
 
+    /// The pink wall CD player, its speaker grille dotted, a disc spinning behind the window.
     private var wallCDPlayer: some View {
         TimelineView(.animation(paused: reduceMotion)) { t in
             ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0xF2B8C6))
-                Circle().fill(AngularGradient(colors: [Color(hex: 0xD9D9DE), Color(hex: 0xF5F0D8), Color(hex: 0xBFC6D6),
-                                                       Color(hex: 0xF0D9E8), Color(hex: 0xD9D9DE)], center: .center))
-                    .frame(width: 44, height: 44)
+                RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0xF5F1F3)).offset(x: 2, y: 1)
+                RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0xEBB3AE))
+                Circle().fill(Color(hex: 0x141316)).frame(width: 40, height: 40)
+                Circle().fill(AngularGradient(colors: [Color(hex: 0x2EC4B6), Color(hex: 0xF5E663), Color(hex: 0x3A86FF),
+                                                       Color(hex: 0x80ED99), Color(hex: 0x2EC4B6)], center: .center))
+                    .frame(width: 18, height: 18)
                     .rotationEffect(.degrees(spin(t.date, rpm: 30)))
-                Circle().fill(Color(hex: 0xF2B8C6)).frame(width: 10, height: 10)
+                Circle().fill(Color(hex: 0x141316)).frame(width: 6, height: 6)
             }
-            .frame(width: 62, height: 62)
+            .frame(width: 64, height: 64)
             .shadow(color: .black.opacity(0.25), radius: 4, y: 3)
         }
     }
 
-    /// A crate of LPs on the sideboard: sleeves standing inside, the front of the crate over them.
-    private var crate: some View {
+    /// A black crate of LPs: sleeves standing inside, maybe one record facing out, the crate front over them.
+    private func crate(sleeves: Int, coverOf item: DiscogsItem? = nil) -> some View {
         ZStack(alignment: .bottom) {
             HStack(alignment: .bottom, spacing: 1.5) {
-                ForEach(0..<15, id: \.self) { i in
+                ForEach(0..<sleeves, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 1)
-                        .fill(Self.sleeveColours[(i * 3) % Self.sleeveColours.count])
-                        .frame(width: 5.5, height: CGFloat(46 + (i * 7) % 10))
+                        .fill(Color(hex: 0xDADCE2).opacity(0.85))
+                        .overlay(Rectangle().fill(Self.sleeveColours[(i * 3) % Self.sleeveColours.count]).padding(1.2))
+                        .frame(width: 5.5, height: CGFloat(44 + (i * 7) % 9))
                 }
             }
             .padding(.bottom, 4)
-            // Crate front, with a handle slot.
-            ZStack {
-                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x222025))
-                RoundedRectangle(cornerRadius: 3).strokeBorder(.white.opacity(0.12), lineWidth: 1)
-                Capsule().fill(Color(hex: 0x111013)).frame(width: 30, height: 6).offset(y: -6)
+            if let item {
+                CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 44, cornerRadius: 1)
+                    .id(item.id)
+                    .padding(.bottom, 10)
             }
-            .frame(width: 118, height: 32)
+            // Crate front, with a handle slot and a round sticker.
+            ZStack {
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x1D1B20))
+                RoundedRectangle(cornerRadius: 3).strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                Capsule().fill(Color(hex: 0x0E0D10)).frame(width: 24, height: 5).offset(y: -9)
+                Circle().strokeBorder(.white.opacity(0.4), lineWidth: 1).frame(width: 12, height: 12).offset(x: 26, y: 4)
+            }
+            .frame(width: 86, height: 34)
         }
-        .frame(width: 118, height: 62, alignment: .bottom)
+        .frame(width: 86, height: 62, alignment: .bottom)
         .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+    }
+
+    private var preamp: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 2).fill(Color(hex: 0x111013))
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { _ in Circle().fill(Color(hex: 0x3A383E)).frame(width: 5, height: 5) }
+            }
+            .offset(y: 2)
+        }
+        .frame(width: 38, height: 14)
     }
 
     private static let sleeveHex: [UInt32] = [0xE8E1D6, 0xC94C3C, 0x2F3A4A, 0xF0C24B, 0x8A9BA8, 0xD9CBB5, 0x4B6B5C,
                                               0xE07A5F, 0x3D3B40, 0xB8C4CC]
     private static let sleeveColours: [Color] = sleeveHex.map { Color(hex: $0) }
 
-    /// The black sideboard: its top seen from slightly above, then the front with records in the cubbies.
+    /// The black cube shelf: its top seen from slightly above, then the front with records in the cubbies.
     private var sideboard: some View {
         ZStack(alignment: .top) {
-            // Top surface, a little perspective.
-            Trapezoid(inset: 0.03).fill(LinearGradient(colors: [Color(hex: 0x2A272D), Color(hex: 0x1F1D22)],
+            Trapezoid(inset: 0.02).fill(LinearGradient(colors: [Color(hex: 0x2A272D), Color(hex: 0x1F1D22)],
                                                        startPoint: .top, endPoint: .bottom))
-                .frame(width: 360, height: 40)
-            // Front.
+                .frame(width: 360, height: 30)
             ZStack(alignment: .top) {
                 Rectangle().fill(Color(hex: 0x161418))
                 HStack(spacing: 1) {
-                    ForEach(0..<64, id: \.self) { i in
-                        Rectangle().fill(Self.sleeveColours[(i * 7) % Self.sleeveColours.count].opacity(0.5))
-                            .frame(width: 4.6, height: 52)
+                    ForEach(0..<68, id: \.self) { i in
+                        Rectangle().fill(Self.sleeveColours[(i * 7) % Self.sleeveColours.count].opacity(0.55))
+                            .frame(width: 4.3, height: CGFloat(60 + (i * 5) % 8))
                     }
                 }
                 .padding(.top, 10)
-                // Cubby dividers.
                 HStack(spacing: 0) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        Rectangle().fill(Color(hex: 0x161418)).frame(width: 5)
+                    ForEach(0..<3, id: \.self) { _ in
+                        Rectangle().fill(Color(hex: 0x161418)).frame(width: 6)
                         Spacer(minLength: 0)
                     }
-                    Rectangle().fill(Color(hex: 0x161418)).frame(width: 5)
+                    Rectangle().fill(Color(hex: 0x161418)).frame(width: 6)
                 }
             }
-            .frame(width: 360, height: 74)
-            .offset(y: 40)
+            .frame(width: 360, height: 80)
+            .offset(y: 30)
         }
-        .frame(width: 360, height: 114, alignment: .top)
+        .frame(width: 360, height: 110, alignment: .top)
     }
 
-    /// The turntable lying on the sideboard, seen from slightly above: a light blue record spinning
-    /// at 33⅓ under the clear lid.
+    /// The turntable lying on the shelf, seen from slightly above: a light blue record spinning at 33⅓
+    /// under the clear lid.
     private var turntable: some View {
         TimelineView(.animation(paused: reduceMotion)) { t in
             ZStack(alignment: .topLeading) {
                 // Plinth: top face in perspective, then its front edge.
-                Trapezoid(inset: 0.06).fill(Color(hex: 0x1A181C)).frame(width: 206, height: 62).offset(y: 10)
-                Rectangle().fill(Color(hex: 0x0E0D10)).frame(width: 206, height: 9).offset(y: 72)
+                Trapezoid(inset: 0.05).fill(Color(hex: 0x1A181C)).frame(width: 168, height: 54).offset(y: 10)
+                Rectangle().fill(Color(hex: 0x0E0D10)).frame(width: 168, height: 9).offset(y: 64)
                 // Platter and record, squashed into an oval by the viewing angle.
                 ZStack {
                     Circle().fill(Color(hex: 0x0E0D10)).padding(-4)
-                    Circle().fill(Color(hex: 0x8ED3DE))
+                    Circle().fill(Color(hex: 0x9CCFE6))
                     ForEach(1..<4, id: \.self) { i in
-                        Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.8).padding(CGFloat(i) * 9)
+                        Circle().strokeBorder(.white.opacity(0.16), lineWidth: 0.8).padding(CGFloat(i) * 8)
                     }
-                    // A sheen line so the spin shows.
-                    Capsule().fill(.white.opacity(0.4)).frame(width: 4, height: 34).offset(y: -26)
-                    Circle().fill(Color(hex: 0xBFC3C2)).frame(width: 26, height: 26)
+                    Capsule().fill(.white.opacity(0.45)).frame(width: 4, height: 30).offset(y: -24)
+                    Circle().fill(Color(hex: 0xC6D9E4)).frame(width: 22, height: 22)
                     Circle().fill(Color(hex: 0x0E0D10)).frame(width: 3, height: 3)
                 }
-                .frame(width: 100, height: 100)
+                .frame(width: 90, height: 90)
                 .rotationEffect(.degrees(spin(t.date, rpm: 33.3)))
                 .scaleEffect(x: 1, y: 0.42)
-                .offset(x: 32, y: -8)
+                .offset(x: 24, y: -8)
                 // Tonearm, from its base at the back right onto the record.
                 Path { p in
-                    p.move(to: CGPoint(x: 166, y: 26))
-                    p.addLine(to: CGPoint(x: 160, y: 50))
-                    p.addLine(to: CGPoint(x: 126, y: 56))
+                    p.move(to: CGPoint(x: 140, y: 22))
+                    p.addLine(to: CGPoint(x: 134, y: 44))
+                    p.addLine(to: CGPoint(x: 106, y: 48))
                 }
-                .stroke(Color(hex: 0xC9CDD2), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                Circle().fill(Color(hex: 0x6A6A72)).frame(width: 9, height: 9).offset(x: 161.5, y: 21.5)
-                Circle().fill(Color(hex: 0x3FE0E8)).frame(width: 4, height: 4).offset(x: 124, y: 54)
+                .stroke(Color(hex: 0xC9CDD2), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                Circle().fill(Color(hex: 0x6A6A72)).frame(width: 8, height: 8).offset(x: 136, y: 18)
+                Circle().fill(Color(hex: 0x3FE0E8)).frame(width: 4, height: 4).offset(x: 104, y: 46)
                     .shadow(color: Color(hex: 0x3FE0E8), radius: 3)
                 // Power light and speed buttons on the front edge.
-                Circle().fill(Color(hex: 0xFF3B30)).frame(width: 4, height: 4).offset(x: 22, y: 74.5)
+                Circle().fill(Color(hex: 0xFF3B30)).frame(width: 4, height: 4).offset(x: 16, y: 66.5)
                     .shadow(color: .red, radius: 3)
-                Capsule().fill(Color(hex: 0x3A383E)).frame(width: 12, height: 3).offset(x: 160, y: 75)
-                Capsule().fill(Color(hex: 0x3A383E)).frame(width: 12, height: 3).offset(x: 176, y: 75)
+                Capsule().fill(Color(hex: 0x3A383E)).frame(width: 10, height: 3).offset(x: 130, y: 67)
+                Capsule().fill(Color(hex: 0x3A383E)).frame(width: 10, height: 3).offset(x: 144, y: 67)
                 // Clear dust cover: a lighter outline with a soft reflection.
-                Trapezoid(inset: 0.06).stroke(.white.opacity(0.32), lineWidth: 1.2).frame(width: 206, height: 62).offset(y: 10)
-                Trapezoid(inset: 0.06).fill(LinearGradient(colors: [.white.opacity(0.12), .clear], startPoint: .topLeading,
+                Trapezoid(inset: 0.05).stroke(.white.opacity(0.32), lineWidth: 1.2).frame(width: 168, height: 54).offset(y: 10)
+                Trapezoid(inset: 0.05).fill(LinearGradient(colors: [.white.opacity(0.12), .clear], startPoint: .topLeading,
                                                            endPoint: .center))
-                    .frame(width: 206, height: 62).offset(y: 10)
+                    .frame(width: 168, height: 54).offset(y: 10)
             }
-            .frame(width: 210, height: 84, alignment: .topLeading)
+            .frame(width: 172, height: 76, alignment: .topLeading)
         }
     }
 
     private func spin(_ date: Date, rpm: Double) -> Double {
         reduceMotion ? 0 : (date.timeIntervalSinceReferenceDate * rpm / 60 * 360).truncatingRemainder(dividingBy: 360)
+    }
+}
+
+/// The blue neon record on her wall, with a yellow tonearm.
+private struct NeonRecord: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.12)) { t in
+            let flicker = reduceMotion ? 1 : (Int(t.date.timeIntervalSinceReferenceDate * 8) % 61 == 0 ? 0.6 : 1)
+            Canvas { ctx, size in
+                let s = size.width / 96
+                func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+                func neon(_ path: Path, _ colour: Color, width: Double = 3) {
+                    var glow = ctx
+                    glow.addFilter(.blur(radius: 5 * s))
+                    glow.stroke(path, with: .color(colour.opacity(0.9 * flicker)), lineWidth: width * 2.2 * s)
+                    ctx.stroke(path, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: width * 0.5 * s, lineCap: .round))
+                    ctx.stroke(path, with: .color(colour.opacity(flicker)), style: StrokeStyle(lineWidth: width * s, lineCap: .round))
+                }
+                let blue = Color(hex: 0x2F7BFF), light = Color(hex: 0x6FB6FF)
+                let c = pt(44, 52)
+                var outer = Path(); outer.addArc(center: c, radius: 38 * s, startAngle: .degrees(0), endAngle: .degrees(360), clockwise: false)
+                neon(outer, blue, width: 3.5)
+                neon(Path { p in
+                    for (r, a, b) in [(28.0, 200.0, 290.0), (28.0, 20.0, 110.0), (20.0, 215.0, 280.0), (20.0, 35.0, 100.0)] {
+                        var arc = Path()
+                        arc.addArc(center: c, radius: r * s, startAngle: .degrees(a), endAngle: .degrees(b), clockwise: false)
+                        p.addPath(arc)
+                    }
+                }, light, width: 2.4)
+                var label = Path(); label.addEllipse(in: CGRect(x: c.x - 11 * s, y: c.y - 11 * s, width: 22 * s, height: 22 * s))
+                neon(label, light, width: 2.6)
+                // Tonearm: a curl at the pivot, then the arm sweeping onto the record.
+                var arm = Path()
+                arm.move(to: pt(48, 18)); arm.addQuadCurve(to: pt(64, 16), control: pt(54, 8))
+                arm.addQuadCurve(to: pt(78, 26), control: pt(72, 22))
+                neon(arm, Color(hex: 0xFFE14D), width: 3)
+                var pivot = Path(); pivot.addEllipse(in: CGRect(origin: pt(76, 22), size: CGSize(width: 14 * s, height: 14 * s)))
+                neon(pivot, Color(hex: 0xFFE14D), width: 3)
+            }
+        }
+    }
+}
+
+/// The mini guitar on the wall: a black, sticker-covered body with a wooden neck.
+private struct MiniGuitar: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let s = size.width / 52
+            func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+            var neck = Path(); neck.move(to: pt(18, 38)); neck.addLine(to: pt(46, 6))
+            ctx.stroke(neck, with: .color(Color(hex: 0xC08A4E)), style: StrokeStyle(lineWidth: 3 * s, lineCap: .round))
+            var head = Path(); head.move(to: pt(44, 8)); head.addLine(to: pt(50, 2))
+            ctx.stroke(head, with: .color(Color(hex: 0xD9A86A)), style: StrokeStyle(lineWidth: 4 * s, lineCap: .round))
+            var body = Path()
+            body.addEllipse(in: CGRect(origin: pt(2, 32), size: CGSize(width: 22 * s, height: 18 * s)))
+            body.addEllipse(in: CGRect(origin: pt(10, 26), size: CGSize(width: 18 * s, height: 16 * s)))
+            ctx.fill(body, with: .color(Color(hex: 0x17161A)))
+            for (x, y, w, colour) in [(6.0, 38.0, 6.0, 0xE8E1D6), (14.0, 32.0, 5.0, 0xC94C3C), (12.0, 42.0, 5.0, 0x8A9BA8)] as [(Double, Double, Double, UInt32)] {
+                ctx.fill(Path(CGRect(origin: pt(x, y), size: CGSize(width: w * s, height: 3.5 * s))), with: .color(Color(hex: colour).opacity(0.8)))
+            }
+            var strings = Path(); strings.move(to: pt(14, 41)); strings.addLine(to: pt(46, 6))
+            ctx.stroke(strings, with: .color(.white.opacity(0.5)), lineWidth: 0.5 * s)
+        }
+        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
     }
 }
 
