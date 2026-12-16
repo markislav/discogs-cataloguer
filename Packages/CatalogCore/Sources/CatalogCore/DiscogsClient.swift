@@ -59,6 +59,9 @@ public struct ReleaseSummary: Identifiable, Hashable, Sendable {
 
 /// Discogs API client authenticated with a personal access token (Settings → Developers on discogs.com).
 public actor DiscogsClient {
+    /// One budget for the whole app, however many clients are made: Discogs allows 60 a minute.
+    static let limiter = RateLimiter(capacity: 20, perSecond: 0.95)
+
     public let token: String
     public let userAgent: String
     let base = URL(string: "https://api.discogs.com")!
@@ -93,6 +96,7 @@ public actor DiscogsClient {
 
         var attempt = 0
         while true {
+            await Self.limiter.take()
             let (data, resp) = try await transport.send(req)
             if resp.statusCode == 429 && attempt < 4 {        // 60 req/min when authenticated
                 attempt += 1

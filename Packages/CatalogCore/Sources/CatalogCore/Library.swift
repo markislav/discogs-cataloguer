@@ -164,9 +164,43 @@ public struct LibraryIndex: Sendable {
         if !exact.isEmpty { return .ownExact(exact) }
         let album = collect { if case .ownAlbum(let i) = $0 { return i }; return nil }
         if !album.isEmpty { return .ownAlbum(album) }
+        // Not linked on Discogs: the same artist and title in her library still counts as this album.
+        let byName = candidates.prefix(5).flatMap { match(text: DisplayName.clean($0.title), limit: 2) }
+        if case let owned = byName.filter({ $0.kind == .collection }), !owned.isEmpty { return .ownAlbum(Array(Set(owned))) }
         let wanted = collect { if case .wanted(let i) = $0 { return i }; return nil }
         if !wanted.isEmpty { return .wanted(wanted) }
+        if case let w = byName.filter({ $0.kind == .wantlist }), !w.isEmpty { return .wanted(Array(Set(w))) }
         return .notOwned
+    }
+
+    // MARK: Search (typed, offline)
+
+    /// Her collection and wantlist as she types: every word typed must start a word of the artist or
+    /// title ("jag pill"), or the text is part of a catalogue number. Collection first.
+    public func search(_ query: String, limit: Int = 30) -> [DiscogsItem] {
+        let words = Text.tokens(query, dropStopwords: false)
+        let key = Norm.key(query)
+        guard !words.isEmpty else { return [] }
+        var seen = Set<String>()
+        var hits: [(item: DiscogsItem, rank: Int)] = []
+        for p in prepared where !seen.contains(p.item.id) {
+            let artist = Text.tokens(p.item.artist, dropStopwords: false)
+            let all = artist + Text.tokens(p.item.title, dropStopwords: false)
+            if words.allSatisfy({ w in all.contains { $0.hasPrefix(w) } }) {
+                // Artist starting with what she typed ranks first, then title matches.
+                let rank = artist.first?.hasPrefix(words[0]) == true ? 0 : 1
+                hits.append((p.item, rank)); seen.insert(p.item.id)
+            } else if key.count >= 4, p.item.catnos.contains(where: { Norm.key($0).contains(key) }) {
+                hits.append((p.item, 2)); seen.insert(p.item.id)
+            }
+        }
+        return hits.sorted { a, b in
+            if a.item.kind != b.item.kind { return a.item.kind == .collection }
+            if a.rank != b.rank { return a.rank < b.rank }
+            let an = a.item.displayArtist.lowercased(), bn = b.item.displayArtist.lowercased()
+            return an != bn ? an < bn : a.item.title.lowercased() < b.item.title.lowercased()
+        }
+        .prefix(limit).map(\.item)
     }
 
     // MARK: Spine text check (fuzzy, offline)
@@ -233,7 +267,18 @@ public struct LibraryIndex: Sendable {
             fresh.forEach { claimed.insert($0.id) }
             unique.append(SpineResult(id: r.id, text: r.text, matches: fresh))
         }
-        return unique
+        // Unmatched text that's mostly words of an album matched on this shelf is a stray
+        // fragment of that spine, not another item.
+        let matchedWords = Set(unique.flatMap(\.matches).flatMap {
+            Text.tokens($0.title, dropStopwords: true) + Text.artistTokens($0.artist)
+        }.filter { $0.count >= 4 && !Text.generic.contains($0) })
+        return unique.filter { r in
+            guard r.matches.isEmpty else { return true }
+            let words = Text.tokens(r.text, dropStopwords: true).filter { $0.count >= 4 && $0.contains(where: \.isLetter) }
+            guard !words.isEmpty else { return true }
+            let shared = words.filter { matchedWords.contains($0) }.count
+            return Double(shared) / Double(words.count) < 0.5
+        }
     }
 }
 

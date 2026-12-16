@@ -288,7 +288,7 @@ private struct HaulRowView: View {
 
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(row.release?.title ?? firstLine).font(.subheadline).lineLimit(2)
+                    Text(row.release?.displayTitle ?? firstLine).font(.subheadline).lineLimit(2)
                         .foregroundStyle(.primary)
                     statusBadge
                     if let r = row.release, row.status != nil {

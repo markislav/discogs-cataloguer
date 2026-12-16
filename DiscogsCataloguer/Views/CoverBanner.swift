@@ -46,7 +46,7 @@ struct CoverBanner: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(caption.isEmpty ? "Your collection" : caption)
+        .accessibilityLabel(caption.isEmpty ? "Your most recent covers" : caption)
         .task(id: items.map(\.releaseId)) {
             // Save them all on the phone now, so the banner works in a shop with no signal.
             for item in items {

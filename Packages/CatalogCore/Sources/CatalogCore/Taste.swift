@@ -134,7 +134,10 @@ public struct ShelfFinding: Identifiable, Sendable, Equatable {
     public var collectible = false
     public var claudeReason: String?
 
-    public var isWorthALook: Bool { score >= Recommender.threshold || claudeReason != nil }
+    /// A real release she doesn't have that suits her (or Claude picked it).
+    public var isWorthALook: Bool { (release != nil && score >= Recommender.threshold) || claudeReason != nil }
+    /// Taste matched (an artist she collects) but Discogs couldn't say which album.
+    public var isArtistHint: Bool { release == nil && claudeReason == nil && score >= Recommender.threshold }
 }
 
 public enum Recommender {

@@ -40,7 +40,8 @@ final class TasteTests: XCTestCase {
         let p = TasteProfile(items)
         var byArtist = ShelfFinding(id: 1, spineText: "Portishead Roseland NYC Live")
         Recommender.score(&byArtist, profile: p)
-        XCTAssertTrue(byArtist.isWorthALook)
+        XCTAssertFalse(byArtist.isWorthALook, "no release found: not a pick")
+        XCTAssertTrue(byArtist.isArtistHint)
         XCTAssertEqual(byArtist.reasons.first, "You have 2 releases by Portishead")
 
         var byTaste = ShelfFinding(id: 2, spineText: "Plaid Not For Threes")

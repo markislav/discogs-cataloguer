@@ -57,7 +57,7 @@ struct IdentifyView: View {
             VStack(spacing: 12) {
                 Image(systemName: "checkmark.seal.fill").font(.system(size: 48)).foregroundStyle(.green)
                 Text("Added to your Discogs collection").font(.headline)
-                Text("\(summary.artists) – \(summary.title)\nFolder: \(folder)")
+                Text("\(DisplayName.clean(summary.artists)) – \(summary.title)\nFolder: \(folder)")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Link("View on Discogs", destination: summary.webURL)
                 Button("Catalogue another item", action: onFinished).buttonStyle(.borderedProminent)
@@ -130,17 +130,10 @@ struct CandidateRow: View {
     var body: some View {
         Button(action: onTap) {
             HStack(alignment: .top, spacing: 12) {
-                AsyncImage(url: candidate.thumbURL) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 6).fill(.quaternary)
-                        .overlay(Image(systemName: "opticaldisc").foregroundStyle(.secondary))
-                }
-                .frame(width: prominent ? 84 : 52, height: prominent ? 84 : 52)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                CoverImage(url: candidate.thumbURL, title: candidate.displayTitle, size: prominent ? 84 : 52)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(candidate.title).font(prominent ? .headline : .subheadline).lineLimit(2)
+                    Text(candidate.displayTitle).font(prominent ? .headline : .subheadline).lineLimit(2)
                     Text([candidate.labels.first, candidate.catnos.first].compactMap { $0 }.joined(separator: " – "))
                         .font(.caption)
                     Text([candidate.country, candidate.year].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -270,7 +263,7 @@ struct ReleaseHeader: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(release.title).font(.headline)
-                Text(release.artists).font(.subheadline)
+                Text(DisplayName.clean(release.artists)).font(.subheadline)
                 Text([release.country, release.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(release.labels, id: \.self) { Text($0).font(.caption) }

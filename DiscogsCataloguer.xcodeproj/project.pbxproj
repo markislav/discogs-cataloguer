@@ -190,7 +190,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Cataloguer;
+				INFOPLIST_KEY_CFBundleDisplayName = Crate;
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to photograph records, CDs, tapes and DVDs so they can be identified.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Choose existing photos of an item to identify it.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -221,7 +221,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Cataloguer;
+				INFOPLIST_KEY_CFBundleDisplayName = Crate;
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to photograph records, CDs, tapes and DVDs so they can be identified.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Choose existing photos of an item to identify it.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
