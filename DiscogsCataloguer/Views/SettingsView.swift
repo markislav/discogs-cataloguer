@@ -3,6 +3,8 @@ import CatalogCore
 
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(LibraryStore.self) private var store
+    @State private var changingToken = false
     @State private var folders: [DiscogsFolder] = []
     @State private var status: String?
     @State private var verifying = false
@@ -12,50 +14,85 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("Personal access token", text: $settings.discogsToken)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button {
-                        Task { await verify() }
-                    } label: {
+                    if settings.isConfigured && !changingToken {
                         HStack {
-                            Text(settings.username.isEmpty ? "Connect account" : "Signed in as \(settings.username)")
+                            Text("Connected as @\(settings.username)")
                             Spacer()
-                            if verifying { ProgressView() }
-                            else if !settings.username.isEmpty { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.owned)
                         }
+                        Button("Change token") { changingToken = true }
+                    } else {
+                        SecureField("Personal access token", text: $settings.discogsToken)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Button {
+                            Task { await verify() }
+                        } label: {
+                            HStack {
+                                Text("Connect")
+                                Spacer()
+                                if verifying { ProgressView() }
+                            }
+                        }
+                        .disabled(settings.discogsToken.isEmpty || verifying)
+                        Link("Get a token from Discogs", destination: URL(string: "https://www.discogs.com/settings/developers")!)
                     }
-                    .disabled(settings.discogsToken.isEmpty || verifying)
                     if !folders.isEmpty {
-                        Picker("Default folder", selection: $settings.defaultFolderId) {
+                        Picker("Add records to", selection: $settings.defaultFolderId) {
                             ForEach(folders.filter { $0.id != 0 }) { Text("\($0.name) (\($0.count))").tag($0.id) }
                         }
                     }
                     if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
                 } header: {
-                    Text("Discogs")
+                    Text("Your Discogs")
                 } footer: {
-                    Text("Create a token at discogs.com → Settings → Developers → Generate new token. Items are added to the account that owns the token.")
+                    if !settings.isConfigured || changingToken {
+                        Text("On discogs.com go to Settings → Developers → Generate new token, then paste it here. Records are added to the account that owns the token.")
+                    }
                 }
 
                 Section {
-                    Toggle("Use Claude when needed", isOn: $settings.useClaude)
+                    HStack {
+                        Text(store.statusLine).font(.subheadline)
+                        Spacer()
+                        if store.syncing { ProgressView() }
+                    }
+                    if store.syncing, !store.progress.isEmpty {
+                        Text(store.progress).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button(store.isEmpty ? "Download my collection" : "Refresh now") {
+                        Task { await store.sync(settings) }
+                    }
+                    .disabled(!settings.isConfigured || store.syncing)
+                } header: {
+                    Text("Collection on this phone")
+                } footer: {
+                    Text("A copy of your collection and wantlist is kept on the phone so checks work in shops with no signal. It refreshes itself twice a day.")
+                }
+
+                Section {
+                    Toggle("Ask Claude when stuck", isOn: $settings.useClaude)
                     if settings.useClaude {
                         SecureField("Claude API key", text: $settings.anthropicKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                        Link("Get a Claude API key", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
                     }
                 } header: {
-                    Text("Photo reading (optional)")
+                    Text("Claude (optional)")
                 } footer: {
-                    Text("Barcodes and text are read free on your phone. Only if that finds nothing, one Claude Haiku read of the photos is made, typically about $0.001 (0.1¢) per item. Without a key, you'll be asked to type the artist and title instead. The key is stored in the iOS Keychain on this device.")
+                    Text("Everything works without this. Barcodes and text are read free on the phone. Only when that finds nothing does Claude take a look, which costs about a tenth of a cent each time. Without a key you just type the artist and title. The key stays in this phone's Keychain.")
                 }
 
                 Section {
-                    Link("Get a Discogs token", destination: URL(string: "https://www.discogs.com/settings/developers")!)
-                    Link("Get a Claude API key", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
+                    LabeledContent("App", value: "Christine's Crate")
+                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                    Text("Record data from Discogs. Not affiliated with Discogs.").font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    Text("About")
                 }
             }
+            .crateBackground()
             .navigationTitle("Settings")
             .task { if !settings.username.isEmpty { await loadFolders() } }
         }
@@ -67,7 +104,9 @@ struct SettingsView: View {
         do {
             settings.username = try await settings.discogs().identity()
             status = nil
+            changingToken = false
             await loadFolders()
+            if store.isEmpty { await store.sync(settings) }
         } catch {
             settings.username = ""
             status = error.localizedDescription

@@ -42,7 +42,7 @@ struct ReleaseSheet: View {
                     if let addedFolder {
                         Section {
                             Label("Added to your collection (\(addedFolder))", systemImage: "checkmark.seal.fill")
-                                .foregroundStyle(.green)
+                                .foregroundStyle(Theme.owned)
                         }
                     } else {
                         Section {
@@ -82,7 +82,7 @@ struct ReleaseSheet: View {
                     ProgressView().frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle("Release")
+            .navigationTitle("Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(isPresented: $addingToCollection) {
@@ -101,7 +101,7 @@ struct ReleaseSheet: View {
     @ViewBuilder private var wantButton: some View {
         switch wantState {
         case .done:
-            Label("On your wantlist", systemImage: "star.fill").foregroundStyle(.orange)
+            Label("On your wantlist", systemImage: "star.fill").foregroundStyle(Theme.wanted)
         case .saving:
             HStack { ProgressView(); Text("Adding to wantlist…") }
         case .failed(let message):

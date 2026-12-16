@@ -28,11 +28,13 @@ struct RootView: View {
             ScanView()
                 .tabItem { Label("Add", systemImage: "camera.viewfinder") }
             HistoryView()
-                .tabItem { Label("Catalogued", systemImage: "square.stack") }
+                .tabItem { Label("Added", systemImage: "square.stack") }
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .badge(settings.isConfigured ? 0 : 1)
         }
+        .tint(Theme.accent)
+        .fontDesign(.rounded)
         // Keep the on-phone copy of the collection fresh (free; skipped if updated in the last 12 hours).
         .task(id: settings.username) { await library.syncIfStale(settings) }
         .onChange(of: scenePhase) { _, phase in

@@ -22,7 +22,10 @@ struct CheckView: View {
             ScrollView {
                 let covers = store.library.recentCovers()
                 if !covers.isEmpty {
-                    CoverBanner(items: covers).padding(.top, 8)
+                    Text("New in the crate").jCard()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal).padding(.top, 8)
+                    CoverBanner(items: covers)
                 }
                 statusButton
                     .padding(.horizontal)
@@ -53,6 +56,7 @@ struct CheckView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 28).padding(.horizontal)
                             .background(.tint, in: RoundedRectangle(cornerRadius: 22))
+                            .shadow(color: Theme.accent.opacity(0.45), radius: 16, y: 4)   // a little neon
                         }
 
                         HStack(spacing: 12) {
@@ -70,6 +74,7 @@ struct CheckView: View {
                 .disabled(store.isEmpty)
             }
             .scrollDismissesKeyboard(.immediately)
+            .background(Theme.background.ignoresSafeArea())
             .refreshable { await store.sync(settings) }
             .navigationTitle("Do we have it?")
             .toolbar(.hidden, for: .navigationBar)   // banner sits above our own title
@@ -141,7 +146,7 @@ struct CheckView: View {
         .font(.subheadline)
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var recentChecks: some View {
@@ -180,7 +185,7 @@ private struct SmallAction: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
     }
@@ -395,7 +400,10 @@ struct ShelfCheckView: View {
                 Task { try? await Task.sleep(for: .milliseconds(450)); openRelease = ref }
             }
         }
-        .sensoryFeedback(.success, trigger: session.wanted.count + session.worthALook.count) { old, new in new > old }
+        // A celebratory buzz for a wantlist find; a lighter tap for a pick.
+        .sensoryFeedback(.success, trigger: session.wanted.count) { old, new in new > old }
+        .sensoryFeedback(.impact(weight: .light), trigger: session.worthALook.count) { old, new in new > old }
+        .crateBackground()
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
                 Task { await session.add(CapturedPhoto(label: "Shelf", image: image), store: store, settings: settings) }
@@ -418,8 +426,9 @@ struct ShelfCheckView: View {
                                read: spine?.text ?? finding?.spineText ?? "") {
                         openRelease = ReleaseRef(releaseId: finding?.release?.id ?? items[0].releaseId)
                     }
+                    .modifier(WantedGlow())
                 }
-            } header: { Label("On your wantlist", systemImage: "star.fill").foregroundStyle(.orange) }
+            } header: { Label("On your wantlist", systemImage: "star.fill").foregroundStyle(Theme.wanted) }
         }
 
         Section {
@@ -429,7 +438,7 @@ struct ShelfCheckView: View {
             }
             ForEach(session.worthALook) { f in
                 FindingRow(title: f.release?.displayTitle ?? f.spineText, thumb: f.release?.thumbURL,
-                           badge: f.collectible && f.reasons.count == 1 ? .wanted : .ownAlbum,
+                           badge: .pick,
                            badgeText: f.claudeReason != nil ? "Claude's pick" : (f.collectible && f.reasons.count == 1 ? "Collectors want this" : "Pick for you"),
                            lines: (f.claudeReason.map { [$0] } ?? []) + f.reasons,
                            read: f.spineText) {
@@ -541,7 +550,7 @@ private struct OwnedRow: View {
                     Text(items[0].displayTitle).font(.subheadline)
                     OwnershipBadge(style: otherPressing ? .ownAlbum : .owned,
                                    text: otherPressing ? "Have it, different pressing" : "In collection")
-                    Text(CopiesLine.text(items)).font(.caption).foregroundStyle(.secondary)
+                    Text(CopiesLine.text(items)).jCard()
                     if expanded && items.count > 1 {
                         ForEach(items, id: \.id) { Text("• " + $0.shortDescription).font(.caption2).foregroundStyle(.secondary) }
                     }
@@ -631,16 +640,17 @@ struct VerdictCard: View {
 }
 
 struct OwnershipBadge: View {
-    enum Style { case owned, ownAlbum, wanted, notOwned, unknown }
+    enum Style { case owned, ownAlbum, wanted, pick, notOwned, unknown }
     let style: Style
     let text: String
     var font: Font = .caption.bold()
 
     var body: some View {
         let (icon, color): (String, Color) = switch style {
-        case .owned: ("checkmark.circle.fill", .green)
-        case .ownAlbum: ("checkmark.circle", .teal)
-        case .wanted: ("star.fill", .orange)
+        case .owned: ("checkmark.circle.fill", Theme.owned)
+        case .ownAlbum: ("checkmark.circle", Theme.otherPressing)
+        case .wanted: ("star.fill", Theme.wanted)
+        case .pick: ("sparkles", Theme.accent)
         case .notOwned: ("circle.dashed", .secondary)
         case .unknown: ("questionmark.circle", .secondary)
         }
@@ -738,6 +748,7 @@ struct BarcodeCheckView: View {
         }
         .ignoresSafeArea(edges: .top)
         .sensoryFeedback(.success, trigger: model.scans.count)
+        .crateBackground()
         .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
     }
 }

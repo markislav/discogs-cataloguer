@@ -33,6 +33,7 @@ struct SpineFixSheet: View {
                 }
                 .padding()
             }
+            .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Fix this spine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -59,7 +60,7 @@ struct SearchField: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.background.secondary, in: Capsule())
+        .background(Theme.raised, in: Capsule())
     }
 }
 
@@ -166,7 +167,7 @@ private struct ResultRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline).lineLimit(2)
                 OwnershipBadge(style: badge, text: badgeText)
-                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                if !detail.isEmpty { Text(detail).jCard() }
             }
             Spacer(minLength: 0)
         }

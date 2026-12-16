@@ -1,48 +1,75 @@
 import SwiftUI
 import SwiftData
+import CatalogCore
 
 struct HistoryView: View {
     @Query(sort: \CatalogEntry.addedAt, order: .reverse) private var entries: [CatalogEntry]
     @Environment(\.modelContext) private var context
 
+    /// Entries grouped by the day they were added, newest day first.
+    private var days: [(day: Date, entries: [CatalogEntry])] {
+        let calendar = Calendar.current
+        var groups: [(day: Date, entries: [CatalogEntry])] = []
+        for entry in entries {
+            let day = calendar.startOfDay(for: entry.addedAt)
+            if let last = groups.indices.last, groups[last].day == day {
+                groups[last].entries.append(entry)
+            } else {
+                groups.append((day, [entry]))
+            }
+        }
+        return groups
+    }
+
     var body: some View {
         NavigationStack {
             Group {
                 if entries.isEmpty {
-                    ContentUnavailableView("Nothing catalogued yet", systemImage: "opticaldisc",
-                                           description: Text("Items you add to Discogs from this app appear here."))
+                    ContentUnavailableView("Nothing added yet", systemImage: "opticaldisc",
+                                           description: Text("Records you add from the Add tab show up here."))
                 } else {
                     List {
-                        ForEach(entries) { entry in
-                            Link(destination: entry.webURL) {
-                                HStack(spacing: 12) {
-                                    AsyncImage(url: entry.thumbURL.flatMap(URL.init(string:))) { image in
-                                        image.resizable().scaledToFill()
-                                    } placeholder: {
-                                        Color.secondary.opacity(0.15)
-                                    }
-                                        .frame(width: 56, height: 56)
-                                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.title).font(.headline).lineLimit(1)
-                                        Text(entry.artists).font(.subheadline).lineLimit(1)
-                                        Text([entry.labelLine, entry.country, entry.year.map(String.init)].compactMap { $0 }
-                                                .filter { !$0.isEmpty }.joined(separator: " · "))
-                                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                        Text("\(entry.folderName) · \(entry.addedAt.formatted(date: .abbreviated, time: .shortened))")
-                                            .font(.caption2).foregroundStyle(.tertiary)
-                                    }
+                        ForEach(days, id: \.day) { group in
+                            Section(dayTitle(group.day)) {
+                                ForEach(group.entries) { entry in
+                                    row(entry)
+                                }
+                                .onDelete { offsets in
+                                    for index in offsets { context.delete(group.entries[index]) }
                                 }
                             }
-                            .foregroundStyle(.primary)
-                        }
-                        .onDelete { offsets in
-                            for index in offsets { context.delete(entries[index]) }
                         }
                     }
                 }
             }
-            .navigationTitle("Catalogued")
+            .crateBackground()
+            .navigationTitle("Recently added")
         }
+    }
+
+    private func row(_ entry: CatalogEntry) -> some View {
+        Link(destination: entry.webURL) {
+            HStack(spacing: 12) {
+                CoverImage(url: entry.thumbURL.flatMap(URL.init(string:)), title: entry.title, size: 56)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(entry.title).font(.headline).lineLimit(1)
+                    Text(DisplayName.clean(entry.artists)).font(.subheadline).lineLimit(1)
+                    Text([entry.labelLine, entry.country, entry.year.map(String.init)].compactMap { $0 }
+                            .filter { !$0.isEmpty }.joined(separator: " · "))
+                        .jCard().lineLimit(1)
+                    Text("\(entry.folderName) · \(entry.addedAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .foregroundStyle(.primary)
+        .listRowBackground(Theme.card)
+    }
+
+    private func dayTitle(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 }

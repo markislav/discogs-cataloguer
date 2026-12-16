@@ -14,7 +14,8 @@ struct IdentifyView: View {
             }
             .padding()
         }
-        .navigationTitle("Identify")
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("Find it")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if model.isWorking { Button("Stop") { model.cancel() } }
@@ -55,12 +56,12 @@ struct IdentifyView: View {
 
         case .added(let summary, let folder):
             VStack(spacing: 12) {
-                Image(systemName: "checkmark.seal.fill").font(.system(size: 48)).foregroundStyle(.green)
-                Text("Added to your Discogs collection").font(.headline)
+                Image(systemName: "checkmark.seal.fill").font(.system(size: 48)).foregroundStyle(Theme.owned)
+                Text("In the crate!").font(.title3.bold())
                 Text("\(DisplayName.clean(summary.artists)) – \(summary.title)\nFolder: \(folder)")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Link("View on Discogs", destination: summary.webURL)
-                Button("Catalogue another item", action: onFinished).buttonStyle(.borderedProminent)
+                Button("Add another", action: onFinished).buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity)
             .padding()
@@ -86,12 +87,12 @@ struct CandidatesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if confident, let top = ranked.first {
-                Label("Match found", systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.green)
+                Label("Found it", systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(Theme.owned)
                 CandidateRow(candidate: top, prominent: true) { Task { await model.select(top) } }
                 Button {
                     Task { await model.select(top) }
                 } label: {
-                    Label(model.isPicking ? "Use this one" : "Review & add",
+                    Label(model.isPicking ? "Use this one" : "Add to collection",
                           systemImage: model.isPicking ? "checkmark.circle.fill" : "plus.circle.fill")
                         .frame(maxWidth: .infinity)
                 }
@@ -103,13 +104,13 @@ struct CandidatesView: View {
                     }
                 }
             } else {
-                Text(ranked.count == 1 ? "1 possible release" : "\(ranked.count) possible pressings")
+                Text(ranked.count == 1 ? "This might be it" : "A few pressings match")
                     .font(.headline)
                 if let question { QuestionCard(question: question, model: model) }
-                Text("Or tap the one that matches your copy:").font(.subheadline).foregroundStyle(.secondary)
+                Text("Or tap the one that matches your copy").font(.subheadline).foregroundStyle(.secondary)
                 list(ranked)
             }
-            Button("None of these", action: onNoneOfThese).font(.footnote)
+            Button("Not here? Type it in", action: onNoneOfThese).font(.footnote)
         }
     }
 
@@ -140,14 +141,14 @@ struct CandidateRow: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text(candidate.formatLine).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                     if !candidate.reasons.isEmpty {
-                        Text(candidate.reasons.joined(separator: " · ")).font(.caption2).foregroundStyle(.green)
+                        Text(candidate.reasons.joined(separator: " · ")).font(.caption2).foregroundStyle(Theme.owned)
                     }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }
             .padding(10)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }
@@ -164,7 +165,7 @@ struct QuestionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Quick question", systemImage: "questionmark.bubble.fill").font(.caption.bold()).foregroundStyle(.blue)
+            Label("Quick question", systemImage: "questionmark.bubble.fill").font(.caption.bold()).foregroundStyle(Theme.accent)
             Text(question.text).font(.headline)
             Text(question.reason).font(.subheadline).foregroundStyle(.secondary)
 
@@ -193,7 +194,7 @@ struct QuestionCard: View {
             }
         }
         .padding()
-        .background(.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
         .photoSourcePicker(request: $captureRequest) { photos.append($0) }
     }
 }
@@ -218,7 +219,7 @@ struct DetailsForm: View {
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-            Button("Search Discogs") {
+            Button("Search") {
                 onSubmit(artist.trimmingCharacters(in: .whitespaces), title.trimmingCharacters(in: .whitespaces),
                          catno.trimmingCharacters(in: .whitespaces))
             }
@@ -238,10 +239,13 @@ struct CostFooter: View {
     let cost: Double
 
     var body: some View {
-        Text(usedAI ? String(format: "Claude photo read: $%.4f", cost) : "Cost: free (barcode and text read on your phone)")
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-            .frame(maxWidth: .infinity, alignment: .center)
+        // Only worth mentioning when something was actually spent.
+        if usedAI {
+            Text(String(format: "Claude took a look · $%.4f", cost))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
     }
 }
 

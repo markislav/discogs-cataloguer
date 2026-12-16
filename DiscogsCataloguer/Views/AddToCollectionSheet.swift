@@ -46,9 +46,10 @@ struct AddToCollectionForm: View {
             Section {
                 ReleaseHeader(release: summary)
                 if ownedCopies > 0 {
-                    Label("You already have \(ownedCopies) cop\(ownedCopies == 1 ? "y" : "ies") of this release.",
+                    Label(ownedCopies == 1 ? "You already have this pressing. Add another copy?"
+                                           : "You already have \(ownedCopies) copies of this pressing. Add another?",
                           systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.wanted)
                 }
             }
 
@@ -63,7 +64,7 @@ struct AddToCollectionForm: View {
             }
 
             if !fields.isEmpty {
-                Section("Details (optional)") {
+                Section("Condition and notes (optional)") {
                     ForEach(fields) { field in
                         if field.type == "dropdown" {
                             Picker(field.name, selection: binding(field.id)) {
@@ -81,6 +82,7 @@ struct AddToCollectionForm: View {
                 Section { Text(error).foregroundStyle(.red) }
             }
         }
+        .crateBackground()
         .navigationTitle("Add to collection")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

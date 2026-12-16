@@ -179,7 +179,8 @@ struct HaulView: View {
                 }
             }
         }
-        .navigationTitle("Haul")
+        .crateBackground()
+        .navigationTitle("Your haul")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { addBar }
         .sheet(item: $choosing) { row in
@@ -310,7 +311,7 @@ private struct HaulRowView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(row.ticked ? "Will be added" : "Won't be added")
             } else if row.added {
-                Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(.green)
+                Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(Theme.owned)
                     .accessibilityLabel("Added")
             }
         }
