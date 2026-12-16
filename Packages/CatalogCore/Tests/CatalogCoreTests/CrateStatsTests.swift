@@ -51,3 +51,20 @@ final class CrateStatsTests: XCTestCase {
         XCTAssertNil(miss)
     }
 }
+
+final class CoverReaderTests: XCTestCase {
+    func testReaderTidiesMessyCoverTextIntoALibraryMatch() async {
+        let owned = DiscogsItem(kind: .collection, releaseId: 7, masterId: nil, artist: "The Go-Betweens", title: "16 Lovers Lane",
+                                year: 1988, formats: ["CD"], catnos: [], thumb: nil)
+        let index = LibraryIndex([owned])
+        // Stylised lettering the plain text match can't make sense of.
+        let messy = "tHe gO-bEt\nWEEN5\n1 6 L O V E R S\nLANE ® 1988"
+        let without = await ItemCheck.run(barcodes: [], coverText: messy, index: index, discogs: nil)
+        let with = await ItemCheck.run(barcodes: [], coverText: messy, index: index, discogs: nil) { _ in
+            ItemFacts(artist: "The Go-Betweens", title: "16 Lovers Lane")
+        }
+        XCTAssertNotEqual(without?.releaseId, 7)
+        XCTAssertEqual(with?.releaseId, 7)
+        XCTAssertEqual(with?.source, .library)
+    }
+}

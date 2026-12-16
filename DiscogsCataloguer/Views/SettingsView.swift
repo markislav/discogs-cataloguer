@@ -71,6 +71,18 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Use Apple Intelligence", isOn: $settings.useAppleIntelligence)
+                    if settings.useAppleIntelligence, let reason = AppleIntelligence.unavailableReason {
+                        Label(reason, systemImage: "exclamationmark.circle")
+                            .font(.footnote).foregroundStyle(Theme.wanted)
+                    }
+                } header: {
+                    Text("Smarter reading (free)")
+                } footer: {
+                    Text("Uses the AI built into the iPhone to make sense of messy cover and spine text, and to suggest picks from a shelf based on what you collect. Free, private and works with no signal.")
+                }
+
+                Section {
                     Toggle("Ask Claude when stuck", isOn: $settings.useClaude)
                     if settings.useClaude {
                         SecureField("Claude API key", text: $settings.anthropicKey)
@@ -79,9 +91,9 @@ struct SettingsView: View {
                         Link("Get a Claude API key", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
                     }
                 } header: {
-                    Text("Claude (optional)")
+                    Text("Claude (optional, paid)")
                 } footer: {
-                    Text("Everything works without this. Barcodes and text are read free on the phone. Only when that finds nothing does Claude take a look, which costs about a tenth of a cent each time. Without a key you just type the artist and title. The key stays in this phone's Keychain.")
+                    Text("Not needed. With a key, Claude looks at the photos themselves when nothing else works, and is used instead of Apple Intelligence. About a tenth of a cent each time, paid to Anthropic. The key stays in this phone's Keychain.")
                 }
 
                 Section {

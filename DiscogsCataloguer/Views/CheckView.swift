@@ -293,7 +293,7 @@ final class ShelfSession: Identifiable, Hashable {
             waitingForSignal = false
             if verdict?.source != .library, let read = coverRead, read.looksLikeOneItem {
                 verdict = await ItemCheck.run(barcodes: read.barcodes, coverText: read.text,
-                                              index: store.index, discogs: settings.discogs())
+                                              index: store.index, discogs: settings.discogs(), reader: settings.coverReader())
             }
             finish(store: store, settings: settings, online: true)
         }
@@ -377,7 +377,8 @@ final class ShelfSession: Identifiable, Hashable {
             coverRead = read
             // With no signal only the collection on the phone is checked.
             verdict = await ItemCheck.run(barcodes: read.barcodes, coverText: read.text,
-                                          index: store.index, discogs: online ? settings.discogs() : nil)
+                                          index: store.index, discogs: online ? settings.discogs() : nil,
+                                          reader: settings.coverReader())
         }
         onSave?(self)
     }
@@ -413,18 +414,38 @@ final class ShelfSession: Identifiable, Hashable {
                     self.phase = looked >= planned ? .done : .lookingUp(done: looked, of: planned)
                 }
             }
-            if !Task.isCancelled { phase = .done; _ = final; onSave?(self) }
+            if !Task.isCancelled {
+                phase = .done; _ = final; onSave?(self)
+                // Apple Intelligence is free and on the phone, so ask it for picks without waiting to be asked.
+                if settings.pickHelper == .apple, claudeState == .idle, !findings.isEmpty {
+                    await askForPicks(store: store, settings: settings)
+                }
+            }
         }
     }
 
-    /// Optional, text-only Claude pick (~0.1¢).
-    func askClaude(store: LibraryStore, settings: AppSettings) async {
-        guard !settings.anthropicKey.isEmpty else { return }
+    /// Who made the picks, for the wording.
+    private(set) var pickedBy: AppSettings.PickHelper?
+
+    /// Text-only picks from her taste: Claude (~0.1¢) if she has a key, otherwise Apple Intelligence (free).
+    func askForPicks(store: LibraryStore, settings: AppSettings) async {
+        guard let helper = settings.pickHelper else { return }
+        pickedBy = helper
         claudeState = .working
-        let candidates = findings.filter { $0.ownership == .notOwned }.map { (id: $0.id, text: $0.release?.title ?? $0.spineText) }
+        // Best-guess spines first, so the on-device model's shorter list holds the likeliest ones.
+        let candidates = findings.filter { $0.ownership == .notOwned }
+            .sorted { ($0.release != nil ? 1 : 0, $0.score) > ($1.release != nil ? 1 : 0, $1.score) }
+            .map { (id: $0.id, text: $0.release?.title ?? $0.spineText) }
         do {
-            let picker = ClaudeTastePicker(client: AnthropicClient(apiKey: settings.anthropicKey))
-            let (picks, cost) = try await picker.pick(profile: store.profile, spines: candidates)
+            let result: ([ClaudeTastePicker.Pick], Double)
+            switch helper {
+            case .claude:
+                let picker = ClaudeTastePicker(client: AnthropicClient(apiKey: settings.anthropicKey))
+                result = try await picker.pick(profile: store.profile, spines: candidates)
+            case .apple:
+                result = (try await AppleIntelligence.picks(profile: store.profile, spines: candidates), 0)
+            }
+            let (picks, cost) = result
             for p in picks {
                 if let i = findings.firstIndex(where: { $0.id == p.spineId }) { findings[i].claudeReason = p.reason }
             }
@@ -549,7 +570,7 @@ struct ShelfCheckView: View {
             ForEach(session.worthALook) { f in
                 FindingRow(title: f.release?.displayTitle ?? f.spineText, thumb: f.release?.thumbURL,
                            badge: .pick,
-                           badgeText: f.claudeReason != nil ? "Claude's pick" : (f.collectible && f.reasons.count == 1 ? "Collectors want this" : "Pick for you"),
+                           badgeText: f.claudeReason != nil ? "Picked for you" : (f.collectible && f.reasons.count == 1 ? "Collectors want this" : "Pick for you"),
                            lines: (f.claudeReason.map { [$0] } ?? []) + f.reasons,
                            read: f.spineText) {
                     if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) }
@@ -615,20 +636,23 @@ struct ShelfCheckView: View {
     }
 
     @ViewBuilder private var claudeButton: some View {
-        if settings.useClaude && !settings.anthropicKey.isEmpty && !session.findings.isEmpty {
+        if let helper = settings.pickHelper, !session.findings.isEmpty {
+            let who = (session.pickedBy ?? helper) == .claude ? "Claude" : "Apple Intelligence"
             switch session.claudeState {
             case .idle:
-                Button { Task { await session.askClaude(store: store, settings: settings) } } label: {
-                    Label("Ask Claude for more picks (≈0.1¢)", systemImage: "wand.and.stars")
+                Button { Task { await session.askForPicks(store: store, settings: settings) } } label: {
+                    Label(helper == .claude ? "Ask Claude for more picks (≈0.1¢)" : "Look for more picks (free)",
+                          systemImage: "wand.and.stars")
                 }
                 .disabled(session.phase != .done)
             case .working:
-                HStack { ProgressView(); Text("Asking Claude…") }
+                HStack { ProgressView(); Text("\(who) is looking for picks…") }.font(.subheadline)
             case let .done(picks, cost):
-                Text(picks == 0 ? "Claude found nothing else that fits." : "Claude picked \(picks).")
-                    .font(.caption) + Text(String(format: "  Cost: $%.4f", cost)).font(.caption2).foregroundColor(.secondary)
-            case .failed(let message):
-                Text(message).font(.caption).foregroundStyle(.red)
+                Text(picks == 0 ? "\(who) found nothing else that fits." : "\(who) picked \(picks).")
+                    .font(.caption)
+                    + Text(cost > 0 ? String(format: "  Cost: $%.4f", cost) : "").font(.caption2).foregroundColor(.secondary)
+            case .failed:
+                Text("\(who) couldn't help with this shelf.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }

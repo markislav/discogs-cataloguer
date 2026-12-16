@@ -241,7 +241,7 @@ struct CostFooter: View {
     var body: some View {
         // Only worth mentioning when something was actually spent.
         if usedAI {
-            Text(String(format: "Claude took a look · $%.4f", cost))
+            Text(cost > 0 ? String(format: "Claude took a look · $%.4f", cost) : "Apple Intelligence helped · free")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, alignment: .center)

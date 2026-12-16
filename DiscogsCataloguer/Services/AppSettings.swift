@@ -10,6 +10,8 @@ final class AppSettings {
     var defaultFolderId: Int { didSet { defaults.set(defaultFolderId, forKey: "defaultFolderId") } }
     /// Use one Claude read (~0.1¢) when the free barcode/text pass can't find the item.
     var useClaude: Bool { didSet { defaults.set(useClaude, forKey: "useClaude") } }
+    /// Use Apple's free on-device model (Apple Intelligence) to tidy cover text and suggest picks.
+    var useAppleIntelligence: Bool { didSet { defaults.set(useAppleIntelligence, forKey: "useAppleIntelligence") } }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
 
@@ -20,15 +22,31 @@ final class AppSettings {
         let folder = UserDefaults.standard.integer(forKey: "defaultFolderId")
         defaultFolderId = folder == 0 ? 1 : folder
         useClaude = UserDefaults.standard.object(forKey: "useClaude") as? Bool ?? true
+        useAppleIntelligence = UserDefaults.standard.object(forKey: "useAppleIntelligence") as? Bool ?? true
     }
 
     /// Only Discogs is required; Claude is an optional fallback.
     var isConfigured: Bool { !discogsToken.isEmpty && !username.isEmpty }
 
-    /// Nil when Claude is switched off or has no key: identification is then entirely free.
+    var claudeReady: Bool { useClaude && !anthropicKey.isEmpty }
+    var appleReady: Bool { useAppleIntelligence && AppleIntelligence.isAvailable }
+
+    /// Who helps when the free barcode and text pass isn't sure: Claude if she has set up a key
+    /// (it can see the photos), otherwise Apple Intelligence (free), otherwise nobody.
     func photoReader() -> PhotoReading? {
-        guard useClaude, !anthropicKey.isEmpty else { return nil }
-        return ClaudePhotoReader(client: AnthropicClient(apiKey: anthropicKey))
+        if claudeReady { return ClaudePhotoReader(client: AnthropicClient(apiKey: anthropicKey)) }
+        if appleReady { return AppleTextReader() }
+        return nil
     }
+
+    /// For one-item checks on the Check tab: Apple Intelligence tidies the cover text (free, works offline).
+    func coverReader() -> ItemCheck.CoverReader? {
+        guard appleReady else { return nil }
+        return { text in await AppleIntelligence.coverFacts(text) }
+    }
+
+    enum PickHelper { case claude, apple }
+    /// Who suggests shelf picks beyond the on-phone scoring.
+    var pickHelper: PickHelper? { claudeReady ? .claude : (appleReady ? .apple : nil) }
     func discogs() -> DiscogsClient { DiscogsClient(token: discogsToken, userAgent: "DiscogsCataloguer/1.0 (iOS)") }
 }

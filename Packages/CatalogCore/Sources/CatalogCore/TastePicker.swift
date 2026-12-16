@@ -7,6 +7,7 @@ public struct ClaudeTastePicker: Sendable {
     public struct Pick: Sendable, Equatable {
         public let spineId: Int
         public let reason: String
+        public init(spineId: Int, reason: String) { self.spineId = spineId; self.reason = reason }
     }
 
     let client: AnthropicClient
