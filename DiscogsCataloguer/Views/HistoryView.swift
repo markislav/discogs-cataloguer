@@ -2,60 +2,43 @@ import SwiftUI
 import SwiftData
 import CatalogCore
 
+/// The My crate tab: straight onto the stats, with what she's added through the app near the bottom.
 struct HistoryView: View {
-    @Query(sort: \CatalogEntry.addedAt, order: .reverse) private var entries: [CatalogEntry]
-    @Environment(\.modelContext) private var context
     @Environment(LibraryStore.self) private var store
-    @State private var openRelease: ReleaseRef?
-
-    /// Entries grouped by the day they were added, newest day first.
-    private var days: [(day: Date, entries: [CatalogEntry])] {
-        let calendar = Calendar.current
-        var groups: [(day: Date, entries: [CatalogEntry])] = []
-        for entry in entries {
-            let day = calendar.startOfDay(for: entry.addedAt)
-            if let last = groups.indices.last, groups[last].day == day {
-                groups[last].entries.append(entry)
-            } else {
-                groups.append((day, [entry]))
-            }
-        }
-        return groups
-    }
 
     var body: some View {
         NavigationStack {
-            List {
-                if store.stats.records > 0 {
-                    Section {
-                        CrateStatsCard(stats: store.stats)
-                            .listRowBackground(Theme.card)
-                    } header: {
-                        Text("Your crate")
-                    }
-                }
-                if entries.isEmpty {
-                    Section {
-                        ContentUnavailableView("Nothing added yet", systemImage: "opticaldisc",
-                                               description: Text("Records you add from the Add tab show up here."))
-                            .listRowBackground(Color.clear)
-                    }
-                } else {
-                    ForEach(days, id: \.day) { group in
-                        Section(dayTitle(group.day)) {
-                            ForEach(group.entries) { entry in
-                                row(entry)
-                            }
-                            .onDelete { offsets in
-                                for index in offsets { context.delete(group.entries[index]) }
-                            }
-                        }
-                    }
-                }
+            if store.stats.records > 0 {
+                CrateStatsView(stats: store.stats)
+            } else {
+                ContentUnavailableView("Your crate is empty", systemImage: "opticaldisc",
+                                       description: Text("Connect Discogs in Settings, or add records from the Add tab."))
+                    .crateBackground()
+                    .navigationTitle("My crate")
             }
-            .crateBackground()
-            .navigationTitle("My crate")
-            .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
+        }
+    }
+}
+
+/// Records added through the app, newest first, as one section of the stats page. Hidden when empty.
+struct AppAddedSection: View {
+    @Query(sort: \CatalogEntry.addedAt, order: .reverse) private var entries: [CatalogEntry]
+    @Environment(\.modelContext) private var context
+    @State private var showAll = false
+
+    var body: some View {
+        if !entries.isEmpty {
+            let shown = showAll ? entries : Array(entries.prefix(5))
+            Section {
+                ForEach(shown) { entry in row(entry) }
+                    .onDelete { offsets in for i in offsets { context.delete(shown[i]) } }
+                if entries.count > 5 {
+                    Button(showAll ? "Show fewer" : "Show all \(entries.count)") { withAnimation { showAll.toggle() } }
+                        .font(.subheadline)
+                }
+            } header: {
+                Text("Added with the app")
+            }
         }
     }
 
@@ -69,7 +52,7 @@ struct HistoryView: View {
                     Text([entry.labelLine, entry.country, entry.year.map(String.init)].compactMap { $0 }
                             .filter { !$0.isEmpty }.joined(separator: " · "))
                         .jCard().lineLimit(1)
-                    Text("\(entry.folderName) · \(entry.addedAt.formatted(date: .omitted, time: .shortened))")
+                    Text("\(entry.folderName) · \(entry.addedAt.formatted(.dateTime.day().month().hour().minute()))")
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
             }
@@ -78,10 +61,4 @@ struct HistoryView: View {
         .listRowBackground(Theme.card)
     }
 
-    private func dayTitle(_ day: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(day) { return "Today" }
-        if calendar.isDateInYesterday(day) { return "Yesterday" }
-        return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
-    }
 }

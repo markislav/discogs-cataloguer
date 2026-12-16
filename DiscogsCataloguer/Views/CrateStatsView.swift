@@ -2,35 +2,6 @@ import SwiftUI
 import Charts
 import CatalogCore
 
-/// A small "your crate at a glance" card that opens the full stats.
-struct CrateStatsCard: View {
-    let stats: CrateStats
-
-    var body: some View {
-        NavigationLink {
-            CrateStatsView(stats: stats)
-        } label: {
-            HStack(spacing: 16) {
-                Tile(value: stats.records, label: "records")
-                Tile(value: stats.artists, label: "artists")
-                Tile(value: stats.addedLast30Days, label: "added in 30 days")
-            }
-            .padding(.vertical, 4)
-        }
-    }
-
-    private struct Tile: View {
-        let value: Int, label: String
-        var body: some View {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value.formatted()).font(.title2.bold()).foregroundStyle(Theme.accent)
-                Text(label).jCard()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
 struct CrateStatsView: View {
     let stats: CrateStats
 
@@ -211,6 +182,8 @@ struct CrateStatsView: View {
                 }
             }
 
+            AppAddedSection()
+
             // The Easter egg: scroll all the way down and the record corner is waiting.
             Section {
                 StereoView(items: items) { openRelease = ReleaseRef(releaseId: $0.releaseId) }
@@ -221,7 +194,7 @@ struct CrateStatsView: View {
             }
         }
         .crateBackground()
-        .navigationTitle("Your crate")
+        .navigationTitle("My crate")
         .toolbar {
             if let shareImage {
                 ShareLink(item: shareImage, preview: SharePreview("My crate", image: shareImage)) {
