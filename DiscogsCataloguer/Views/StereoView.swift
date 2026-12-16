@@ -87,8 +87,8 @@ struct StereoView: View {
             recordClock.offset(x: 214, y: 6)
             goldDisc.offset(x: 212, y: 130)
             badge.offset(x: 234, y: 128)
-            MiniGuitar().frame(width: 52, height: 56).offset(x: 266, y: 96)
-            mediaPass.offset(x: 322, y: 116)
+            MiniGuitar().frame(width: 44, height: 48).offset(x: 272, y: 122)
+            mediaPass.offset(x: 324, y: 124)
 
             speakerBar.offset(x: 4, y: 158)
             nowPlayingLedge.offset(x: 22, y: 156)
@@ -97,8 +97,8 @@ struct StereoView: View {
             NeonCat().frame(width: 104, height: 136).offset(x: 236, y: 166)
 
             sideboard.offset(x: 0, y: 320)
-            crate(sleeves: 11).offset(x: 180, y: 270)
-            crate(sleeves: 11, coverOf: cds.dropFirst().first).offset(x: 270, y: 270)
+            crate(sleeves: 3).offset(x: 180, y: 262)
+            crate(sleeves: 3, coverOf: cds.dropFirst().first).offset(x: 270, y: 262)
             preamp.offset(x: 170, y: 322)
             turntable.offset(x: 4, y: 282)
         }
@@ -111,21 +111,34 @@ struct StereoView: View {
             Rectangle().fill(Color(hex: 0x1C1A1E))
             Rectangle().fill(Color(hex: 0xF4EEE3)).padding(4)
             Canvas { ctx, _ in
-                // Torso and crossed legs.
-                var body = Path()
-                body.move(to: CGPoint(x: 28, y: 50)); body.addLine(to: CGPoint(x: 42, y: 50))
-                body.addLine(to: CGPoint(x: 45, y: 70)); body.addLine(to: CGPoint(x: 25, y: 70)); body.closeSubpath()
-                ctx.fill(body, with: .color(ink))
+                // Crossed legs: a wide, flat shape with a foot poking out each side.
                 var legs = Path()
-                legs.move(to: CGPoint(x: 12, y: 80)); legs.addQuadCurve(to: CGPoint(x: 35, y: 70), control: CGPoint(x: 18, y: 70))
-                legs.addQuadCurve(to: CGPoint(x: 58, y: 80), control: CGPoint(x: 52, y: 70))
-                legs.addQuadCurve(to: CGPoint(x: 12, y: 80), control: CGPoint(x: 35, y: 88))
-                ctx.fill(legs, with: .color(ink.opacity(0.85)))
-                // Arms up to the record.
+                legs.move(to: CGPoint(x: 9, y: 80))
+                legs.addQuadCurve(to: CGPoint(x: 35, y: 68), control: CGPoint(x: 14, y: 68))
+                legs.addQuadCurve(to: CGPoint(x: 61, y: 80), control: CGPoint(x: 56, y: 68))
+                legs.addQuadCurve(to: CGPoint(x: 35, y: 84), control: CGPoint(x: 50, y: 86))
+                legs.addQuadCurve(to: CGPoint(x: 9, y: 80), control: CGPoint(x: 20, y: 86))
+                ctx.fill(legs, with: .color(ink))
+                var feet = Path()
+                feet.move(to: CGPoint(x: 9, y: 80)); feet.addLine(to: CGPoint(x: 5, y: 82))
+                feet.move(to: CGPoint(x: 61, y: 80)); feet.addLine(to: CGPoint(x: 65, y: 82))
+                ctx.stroke(feet, with: .color(ink), lineWidth: 1)
+                // Black T-shirt: shoulders, sleeves, narrowing to the waist.
+                var shirt = Path()
+                shirt.move(to: CGPoint(x: 31, y: 41)); shirt.addLine(to: CGPoint(x: 39, y: 41))
+                shirt.addLine(to: CGPoint(x: 47, y: 44)); shirt.addLine(to: CGPoint(x: 49, y: 50))
+                shirt.addLine(to: CGPoint(x: 44, y: 51)); shirt.addLine(to: CGPoint(x: 43, y: 70))
+                shirt.addLine(to: CGPoint(x: 27, y: 70)); shirt.addLine(to: CGPoint(x: 26, y: 51))
+                shirt.addLine(to: CGPoint(x: 21, y: 50)); shirt.addLine(to: CGPoint(x: 23, y: 44))
+                shirt.closeSubpath()
+                ctx.fill(shirt, with: .color(ink))
+                // Neck under the record.
+                ctx.fill(Path(CGRect(x: 33, y: 38, width: 4, height: 4)), with: .color(ink.opacity(0.25)))
+                // Bare arms, outlined: from the sleeves, elbows out, hands at the record's edges.
                 var arms = Path()
-                arms.move(to: CGPoint(x: 28, y: 52)); arms.addQuadCurve(to: CGPoint(x: 26, y: 30), control: CGPoint(x: 18, y: 44))
-                arms.move(to: CGPoint(x: 42, y: 52)); arms.addQuadCurve(to: CGPoint(x: 44, y: 30), control: CGPoint(x: 52, y: 44))
-                ctx.stroke(arms, with: .color(ink), lineWidth: 1.4)
+                arms.move(to: CGPoint(x: 22, y: 49)); arms.addLine(to: CGPoint(x: 13, y: 33)); arms.addLine(to: CGPoint(x: 22, y: 26))
+                arms.move(to: CGPoint(x: 48, y: 49)); arms.addLine(to: CGPoint(x: 57, y: 33)); arms.addLine(to: CGPoint(x: 48, y: 26))
+                ctx.stroke(arms, with: .color(ink), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
                 // The record, with a few rays.
                 ctx.fill(Path(ellipseIn: CGRect(x: 23, y: 17, width: 24, height: 24)), with: .color(Color(hex: 0xE5583F)))
                 ctx.stroke(Path(ellipseIn: CGRect(x: 28, y: 22, width: 14, height: 14)), with: .color(ink.opacity(0.35)), lineWidth: 0.6)
@@ -264,20 +277,24 @@ struct StereoView: View {
     /// A black crate of LPs: sleeves standing inside, maybe one record facing out, the crate front over them.
     private func crate(sleeves: Int, coverOf item: DiscogsItem? = nil) -> some View {
         ZStack(alignment: .bottom) {
-            HStack(alignment: .bottom, spacing: 1.5) {
-                ForEach(0..<sleeves, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(Color(hex: 0xDADCE2).opacity(0.85))
-                        .overlay(Rectangle().fill(Self.sleeveColours[(i * 3) % Self.sleeveColours.count]).padding(1.2))
-                        .frame(width: 5.5, height: CGFloat(44 + (i * 7) % 9))
+            // Records filed front to back, their tops showing over the crate; plastic outer sleeves catch the light.
+            ForEach(0..<sleeves, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Self.sleeveColours[(i * 3 + 1) % Self.sleeveColours.count].opacity(0.9))
+                    .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.45)).frame(height: 1.5) }
+                    .frame(width: 70, height: 60)
+                    .offset(x: CGFloat((i * 5) % 7) - 3, y: -CGFloat(sleeves - i) * 3)
+            }
+            Group {
+                if let item {
+                    CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 62, cornerRadius: 1)
+                        .id(item.id)
+                } else {
+                    Rectangle().fill(Color(hex: 0xE9EAEE)).frame(width: 62, height: 62)
+                        .overlay(Rectangle().fill(Color(hex: 0x2A2830)).frame(width: 26, height: 6).offset(x: -12, y: -20))
                 }
             }
-            .padding(.bottom, 4)
-            if let item {
-                CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 44, cornerRadius: 1)
-                    .id(item.id)
-                    .padding(.bottom, 10)
-            }
+            .overlay(Rectangle().strokeBorder(.white.opacity(0.4), lineWidth: 1))
             // Crate front, with a handle slot and a round sticker.
             ZStack {
                 RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x1D1B20))
@@ -287,7 +304,7 @@ struct StereoView: View {
             }
             .frame(width: 86, height: 34)
         }
-        .frame(width: 86, height: 62, alignment: .bottom)
+        .frame(width: 86, height: 72, alignment: .bottom)
         .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
     }
 
@@ -409,13 +426,18 @@ private struct NeonRecord: View {
                 let c = pt(44, 52)
                 var outer = Path(); outer.addArc(center: c, radius: 38 * s, startAngle: .degrees(0), endAngle: .degrees(360), clockwise: false)
                 neon(outer, blue, width: 3.5)
-                neon(Path { p in
-                    for (r, a, b) in [(28.0, 200.0, 290.0), (28.0, 20.0, 110.0), (20.0, 215.0, 280.0), (20.0, 35.0, 100.0)] {
-                        var arc = Path()
-                        arc.addArc(center: c, radius: r * s, startAngle: .degrees(a), endAngle: .degrees(b), clockwise: false)
-                        p.addPath(arc)
+                func arc(_ r: Double, _ from: Double, _ to: Double) -> Path {
+                    var p = Path()
+                    for step in 0...16 {
+                        let angle = (from + (to - from) * Double(step) / 16) * .pi / 180
+                        let point = CGPoint(x: c.x + r * s * cos(angle), y: c.y + r * s * sin(angle))
+                        if step == 0 { p.move(to: point) } else { p.addLine(to: point) }
                     }
-                }, light, width: 2.4)
+                    return p
+                }
+                for (r, from, to) in [(29.0, 150.0, 240.0), (29.0, 330.0, 60.0 + 360), (20.0, 165.0, 225.0), (20.0, 345.0, 45.0 + 360)] {
+                    neon(arc(r, from, to), light, width: 2.4)
+                }
                 var label = Path(); label.addEllipse(in: CGRect(x: c.x - 11 * s, y: c.y - 11 * s, width: 22 * s, height: 22 * s))
                 neon(label, light, width: 2.6)
                 // Tonearm: a curl at the pivot, then the arm sweeping onto the record.
