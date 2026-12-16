@@ -39,7 +39,7 @@ final class CheckHistory {
         return url
     }()
 
-    private struct Meta: Codable {
+    private struct Meta: Codable, Sendable {
         var id: UUID
         var createdAt: Date
         var summary: String
@@ -48,7 +48,8 @@ final class CheckHistory {
         var photoCount: Int
     }
 
-    init() { load() }
+    init() {}
+    @ObservationIgnored private var loaded = false
 
     func add(_ session: ShelfSession) {
         watch(session)
@@ -117,26 +118,40 @@ final class CheckHistory {
         }
     }
 
-    private func load() {
-        let dirs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    /// Reads saved checks (photos included) off the main thread.
+    func loadSaved() async {
+        guard !loaded else { return }
+        loaded = true
+        let root = folder
+        let found = await Task.detached(priority: .userInitiated) { () -> [(Meta, [UIImage], ShelfSession.Saved?)] in
+            let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            var out: [(Meta, [UIImage], ShelfSession.Saved?)] = []
+            for dir in dirs {
+                guard let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
+                      let meta = try? JSONDecoder().decode(Meta.self, from: data) else {
+                    try? FileManager.default.removeItem(at: dir)
+                    continue
+                }
+                let photos = (0..<meta.photoCount).compactMap { i in
+                    UIImage(contentsOfFile: dir.appendingPathComponent("\(i).jpg").path)
+                }
+                guard !photos.isEmpty else { try? FileManager.default.removeItem(at: dir); continue }
+                let results = (try? Data(contentsOf: dir.appendingPathComponent("results.json")))
+                    .flatMap { try? JSONDecoder().decode(ShelfSession.Saved.self, from: $0) }
+                out.append((meta, photos, results))
+            }
+            return out
+        }.value
         var restored: [ShelfSession] = []
-        for dir in dirs {
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
-                  let meta = try? JSONDecoder().decode(Meta.self, from: data) else {
-                try? FileManager.default.removeItem(at: dir)
-                continue
-            }
-            let photos = (0..<meta.photoCount).compactMap { i -> CapturedPhoto? in
-                UIImage(contentsOfFile: dir.appendingPathComponent("\(i).jpg").path).map { CapturedPhoto(label: "Shelf", image: $0) }
-            }
-            guard !photos.isEmpty else { try? FileManager.default.removeItem(at: dir); continue }
-            let results = (try? Data(contentsOf: dir.appendingPathComponent("results.json")))
-                .flatMap { try? JSONDecoder().decode(ShelfSession.Saved.self, from: $0) }
+        for (meta, images, results) in found {
+            let photos = images.map { CapturedPhoto(label: "Shelf", image: $0) }
             let session = ShelfSession(restoring: meta.id, createdAt: meta.createdAt, photos: photos, summary: meta.summary,
                                        waiting: meta.waiting, finishedWhileAway: meta.finishedWhileAway, results: results)
             watch(session)
             restored.append(session)
         }
-        sessions = Array(restored.sorted { $0.createdAt > $1.createdAt }.prefix(Self.limit))
+        // Checks started while loading stay at the top.
+        let restoredSorted = restored.sorted { $0.createdAt > $1.createdAt }
+        sessions = Array((sessions + restoredSorted).prefix(Self.limit))
     }
 }

@@ -21,11 +21,33 @@ final class LibraryStore {
         return dir.appendingPathComponent("library.json")
     }()
 
-    init() {
-        if let data = try? Data(contentsOf: fileURL),
-           let saved = try? JSONDecoder().decode(Library.self, from: data) {
-            setLibrary(saved, save: false)
+    /// True once the copy saved on the phone has been read (or there wasn't one).
+    private(set) var loaded = false
+
+    init() {}
+
+    /// Reads the saved collection off the main thread, so the app draws straight away.
+    func loadSaved() async {
+        if let loadTask { return await loadTask.value }
+        let task = Task { await readSaved() }
+        loadTask = task
+        await task.value
+    }
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+
+    private func readSaved() async {
+        let url = fileURL
+        let built = await Task.detached(priority: .userInitiated) { () -> (Library, LibraryIndex, TasteProfile, CrateStats)? in
+            guard let data = try? Data(contentsOf: url), let lib = try? JSONDecoder().decode(Library.self, from: data) else {
+                return nil
+            }
+            return (lib, LibraryIndex(lib.items), TasteProfile(lib.items), CrateStats(lib.items))
+        }.value
+        if let (lib, index, profile, stats) = built {
+            library = lib; self.index = index; self.profile = profile; self.stats = stats
+            SplashCovers.remember(from: lib.items, stats: stats)
         }
+        loaded = true
     }
 
     var isEmpty: Bool { library.items.isEmpty }
@@ -78,6 +100,32 @@ final class LibraryStore {
         index = LibraryIndex(lib.items)
         profile = TasteProfile(lib.items)
         stats = CrateStats(lib.items)
+        SplashCovers.remember(from: lib.items, stats: stats)
         if save, let data = try? JSONEncoder().encode(lib) { try? data.write(to: fileURL, options: .atomic) }
+    }
+}
+
+/// The sleeves flipped through when the app opens: one album each from her most-owned artists,
+/// kept in UserDefaults so they're ready before the collection has loaded.
+enum SplashCovers {
+    struct Cover: Codable, Hashable { let url: String; let title: String }
+    private static let key = "splashCovers"
+    /// Records that are in the collection but aren't hers to show off.
+    private static let skipArtists: Set<String> = ["t.a.t.u."]
+
+    static var saved: [Cover] {
+        (UserDefaults.standard.data(forKey: key)).flatMap { try? JSONDecoder().decode([Cover].self, from: $0) } ?? []
+    }
+
+    static func remember(from items: [DiscogsItem], stats: CrateStats) {
+        var covers: [Cover] = []
+        for artist in stats.topArtists where !skipArtists.contains(artist.name.lowercased()) {
+            let theirs = CrateStats.items(items, matching: .artist(artist.name)).filter { !($0.thumb ?? "").isEmpty }
+            if let pick = theirs.randomElement(), let thumb = pick.thumb {
+                covers.append(Cover(url: thumb, title: pick.displayTitle))
+            }
+            if covers.count == 7 { break }
+        }
+        if let data = try? JSONEncoder().encode(covers.shuffled()) { UserDefaults.standard.set(data, forKey: key) }
     }
 }

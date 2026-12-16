@@ -26,6 +26,7 @@ struct RootView: View {
     @Environment(CheckHistory.self) private var history
     @Environment(Connectivity.self) private var connectivity
     @Environment(\.scenePhase) private var scenePhase
+    @State private var splashDone = false
 
     var body: some View {
         TabView {
@@ -42,6 +43,18 @@ struct RootView: View {
         }
         .tint(Theme.accent)
         .fontDesign(.rounded)
+        .overlay {
+            // The crate dig plays while the saved collection loads, then fades into the app.
+            if !(splashDone && library.loaded) {
+                CrateDigSplash { withAnimation(.easeOut(duration: 0.35)) { splashDone = true } }
+                    .transition(.opacity)
+            }
+        }
+        .task {
+            async let collection: Void = library.loadSaved()
+            async let checks: Void = history.loadSaved()
+            _ = await (collection, checks)
+        }
         // Keep the on-phone copy of the collection fresh (free; skipped if updated in the last 12 hours).
         .task(id: settings.username) { await refresh() }
         .onChange(of: scenePhase) { _, phase in
@@ -54,6 +67,8 @@ struct RootView: View {
     }
 
     private func refresh() async {
+        // Never decide the collection is missing (and download it all again) before the saved copy is read.
+        await library.loadSaved()
         guard connectivity.isOnline else { return }
         await library.syncIfStale(settings)
         await history.resumeWaiting(store: library, settings: settings)

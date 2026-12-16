@@ -288,7 +288,7 @@ final class ShelfSession: Identifiable, Hashable {
 
     /// What a finished check found, saved with it so reopening shows the same results without
     /// reading the photos (or asking Gemini) again.
-    struct Saved: Codable {
+    struct Saved: Codable, Sendable {
         var spines: [SpineResult]
         var findings: [ShelfFinding]
         var readNote: String?
