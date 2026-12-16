@@ -429,8 +429,9 @@ private struct NeonRecord: View {
                 func arc(_ r: Double, _ from: Double, _ to: Double) -> Path {
                     var p = Path()
                     for step in 0...16 {
-                        let angle = (from + (to - from) * Double(step) / 16) * .pi / 180
-                        let point = CGPoint(x: c.x + r * s * cos(angle), y: c.y + r * s * sin(angle))
+                        let angle = CGFloat((from + (to - from) * Double(step) / 16) * Double.pi / 180)
+                        let radius = CGFloat(r) * s
+                        let point = CGPoint(x: c.x + radius * cos(angle), y: c.y + radius * sin(angle))
                         if step == 0 { p.move(to: point) } else { p.addLine(to: point) }
                     }
                     return p
