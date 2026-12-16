@@ -18,12 +18,14 @@ extension View {
 private struct HiddenRecordCorner: ViewModifier {
     let items: [DiscogsItem]
 
+    /// Small bounces at the bottom show nothing; the hint only starts past this.
+    private let quiet: CGFloat = 40
     /// How far past the bottom she has to pull before the hold starts counting.
-    private let reach: CGFloat = 64
-    private let holdTime = 0.7
+    private let reach: CGFloat = 120
+    /// Long enough that a fling's bounce (gone in about a third of a second) never counts.
+    private let holdTime = 0.8
 
     @State private var pull: CGFloat = 0
-    @State private var touching = false
     @State private var holding = false
     @State private var holdTask: Task<Void, Never>?
     @State private var revealed = false
@@ -35,10 +37,6 @@ private struct HiddenRecordCorner: ViewModifier {
                 pull = new
                 update()
             }
-            .onScrollPhaseChange { (_: ScrollPhase, phase: ScrollPhase) in
-                touching = phase == .interacting
-                update()
-            }
             .overlay(alignment: .bottom) { hint }
             .sensoryFeedback(.success, trigger: found)
             .fullScreenCover(isPresented: $revealed) {
@@ -47,9 +45,9 @@ private struct HiddenRecordCorner: ViewModifier {
     }
 
     private var hint: some View {
-        PeekingRecord(rise: min(1, pull / reach), holding: holding, holdTime: holdTime)
-            .padding(.bottom, 14)
-            .opacity(pull > 6 ? 1 : 0)
+        PeekingRecord(rise: min(1, max(0, (pull - quiet) / (reach - quiet))), holding: holding, holdTime: holdTime)
+            .padding(.bottom, 10)
+            .opacity(min(1, max(0, (pull - quiet) / 40)))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -61,9 +59,10 @@ private struct HiddenRecordCorner: ViewModifier {
         return max(0, geo.contentOffset.y - end)
     }
 
-    /// Start the hold when she's pulled far enough with her finger still down; drop it if she lets go.
+    /// Start the hold once she's pulled far enough; drop it the moment the page springs back.
+    /// (The scroll phase isn't reported reliably for lists, so staying pulled is the signal.)
     private func update() {
-        let shouldHold = touching && pull >= reach && !revealed
+        let shouldHold = pull >= reach && !revealed
         guard shouldHold != holding else { return }
         holding = shouldHold
         holdTask?.cancel()
@@ -94,9 +93,9 @@ private struct PeekingRecord: View {
                     Circle().fill(.black)
                     ForEach(0..<4) { i in
                         Circle().stroke(.white.opacity(0.08), lineWidth: 0.6)
-                            .padding(CGFloat(5 + i * 5))
+                            .padding(CGFloat(4 + i * 4))
                     }
-                    Circle().fill(Theme.accent).frame(width: 20, height: 20)
+                    Circle().fill(Theme.accent).frame(width: 16, height: 16)
                     Circle().fill(.black).frame(width: 3, height: 3)
                     Circle()
                         .trim(from: 0, to: fill)
@@ -104,23 +103,23 @@ private struct PeekingRecord: View {
                         .rotationEffect(.degrees(-90))
                         .padding(-5)
                 }
-                .frame(width: 58, height: 58)
+                .frame(width: 48, height: 48)
                 .rotationEffect(.degrees(holding ? 360 : 0))
                 .animation(holding ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default,
                            value: holding)
-                .offset(y: -6 - 30 * rise)
+                .offset(y: -4 - 24 * rise)
 
                 // The sleeve it's coming out of.
                 RoundedRectangle(cornerRadius: 3)
                     .fill(Theme.accent.gradient)
-                    .frame(width: 70, height: 46)
+                    .frame(width: 58, height: 38)
                     .overlay(alignment: .top) {
                         Capsule().fill(.black.opacity(0.25)).frame(width: 40, height: 3).padding(.top, 5)
                     }
             }
-            .frame(height: 96, alignment: .bottom)
+            .frame(height: 80, alignment: .bottom)
 
-            Text(holding ? "Hold on…" : rise < 1 ? "Keep pulling" : "Now hold")
+            Text(holding ? "Hold on…" : "Keep pulling")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .contentTransition(.opacity)
