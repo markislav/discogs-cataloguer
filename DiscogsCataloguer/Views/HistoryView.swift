@@ -6,6 +6,7 @@ struct HistoryView: View {
     @Query(sort: \CatalogEntry.addedAt, order: .reverse) private var entries: [CatalogEntry]
     @Environment(\.modelContext) private var context
     @Environment(LibraryStore.self) private var store
+    @State private var openRelease: ReleaseRef?
 
     /// Entries grouped by the day they were added, newest day first.
     private var days: [(day: Date, entries: [CatalogEntry])] {
@@ -26,6 +27,11 @@ struct HistoryView: View {
         NavigationStack {
             List {
                 if store.stats.records > 0 {
+                    Section {
+                        StereoView(items: store.library.items) { openRelease = ReleaseRef(releaseId: $0.releaseId) }
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                            .listRowBackground(Color.clear)
+                    }
                     Section {
                         CrateStatsCard(stats: store.stats)
                             .listRowBackground(Theme.card)
@@ -54,6 +60,7 @@ struct HistoryView: View {
             }
             .crateBackground()
             .navigationTitle("My crate")
+            .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
         }
     }
 
