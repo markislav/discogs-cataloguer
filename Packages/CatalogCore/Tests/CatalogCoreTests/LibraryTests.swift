@@ -88,3 +88,20 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(t.requests[2].url!.path.hasSuffix("/users/me/wants"))
     }
 }
+
+final class RecentCoversTests: XCTestCase {
+    func testNewestCollectionCoversFirst() {
+        func cover(_ id: Int, _ added: String?, kind: DiscogsItem.Kind = .collection, thumb: String? = "https://i.example/x.jpg") -> DiscogsItem {
+            DiscogsItem(kind: kind, releaseId: id, masterId: nil, artist: "A", title: "T", year: nil,
+                        formats: ["CD"], catnos: [], thumb: thumb, added: added)
+        }
+        let lib = Library(items: [
+            cover(1, "2024-01-05T10:00:00-08:00"),
+            cover(2, "2025-11-20T10:00:00-08:00"),
+            cover(3, "2025-12-01T10:00:00-08:00", kind: .wantlist),
+            cover(4, "2025-06-01T10:00:00-08:00", thumb: nil),
+            cover(2, "2025-11-20T10:00:00-08:00"),   // second copy of the same release
+        ])
+        XCTAssertEqual(lib.recentCovers().map(\.releaseId), [2, 1])
+    }
+}

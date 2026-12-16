@@ -15,6 +15,11 @@ struct CheckView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    let covers = store.library.recentCovers()
+                    if !covers.isEmpty {
+                        CoverBanner(items: covers, caption: store.statusLine)
+                    }
+
                     Button { showCamera = true } label: {
                         VStack(spacing: 10) {
                             Image(systemName: "camera.viewfinder").font(.system(size: 54))
@@ -34,7 +39,9 @@ struct CheckView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Label(store.statusLine, systemImage: "internaldrive").font(.footnote)
+                        if store.library.recentCovers(limit: 1).isEmpty {
+                            Label(store.statusLine, systemImage: "internaldrive").font(.footnote)
+                        }
                         if store.syncing { Text(store.progress).font(.caption).foregroundStyle(.secondary) }
                         if let error = store.lastError { Text(error).font(.caption).foregroundStyle(.red) }
                         Button(store.isEmpty ? "Download my collection" : "Refresh now") { Task { await store.sync(settings) } }

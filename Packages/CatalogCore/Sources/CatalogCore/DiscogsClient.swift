@@ -243,7 +243,8 @@ public actor DiscogsClient {
                            thumb: b["thumb"]?.string.flatMap { $0.isEmpty ? nil : $0 },
                            labels: (b["labels"]?.array ?? []).compactMap { $0["name"]?.string },
                            genres: b["genres"]?.stringArray ?? [],
-                           styles: b["styles"]?.stringArray ?? [])
+                           styles: b["styles"]?.stringArray ?? [],
+                           added: r["date_added"]?.string)
     }
 
     static func summary(_ r: JSONValue) -> ReleaseSummary {

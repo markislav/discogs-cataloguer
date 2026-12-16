@@ -17,20 +17,22 @@ public struct DiscogsItem: Codable, Sendable, Hashable, Identifiable {
     public var labels: [String] = []
     public var genres: [String] = []
     public var styles: [String] = []
+    /// When it was added to the collection or wantlist (ISO 8601, as Discogs gives it).
+    public var added: String?
 
     public var id: String { "\(kind.rawValue)-\(releaseId)" }
     public var primaryFormat: String { formats.first ?? "?" }
 
     public init(kind: Kind, releaseId: Int, masterId: Int?, artist: String, title: String, year: Int?,
                 formats: [String], catnos: [String], thumb: String?,
-                labels: [String] = [], genres: [String] = [], styles: [String] = []) {
+                labels: [String] = [], genres: [String] = [], styles: [String] = [], added: String? = nil) {
         self.kind = kind; self.releaseId = releaseId; self.masterId = masterId; self.artist = artist
         self.title = title; self.year = year; self.formats = formats; self.catnos = catnos; self.thumb = thumb
-        self.labels = labels; self.genres = genres; self.styles = styles
+        self.labels = labels; self.genres = genres; self.styles = styles; self.added = added
     }
 
     enum CodingKeys: String, CodingKey {
-        case kind, releaseId, masterId, artist, title, year, formats, catnos, thumb, labels, genres, styles
+        case kind, releaseId, masterId, artist, title, year, formats, catnos, thumb, labels, genres, styles, added
     }
 
     /// Tolerates caches saved by older versions (no labels/genres/styles).
@@ -48,6 +50,7 @@ public struct DiscogsItem: Codable, Sendable, Hashable, Identifiable {
         labels = try c.decodeIfPresent([String].self, forKey: .labels) ?? []
         genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
         styles = try c.decodeIfPresent([String].self, forKey: .styles) ?? []
+        added = try c.decodeIfPresent(String.self, forKey: .added)
     }
 }
 
@@ -57,6 +60,22 @@ public struct Library: Codable, Sendable {
     public var syncedAt: Date?
     public init(username: String = "", items: [DiscogsItem] = [], syncedAt: Date? = nil) {
         self.username = username; self.items = items; self.syncedAt = syncedAt
+    }
+
+    /// Collection cover thumbnails, most recently added first, one per release.
+    public func recentCovers(limit: Int = 40) -> [DiscogsItem] {
+        var seen = Set<Int>()
+        let withCovers = items.enumerated().filter { $0.element.kind == .collection && !($0.element.thumb ?? "").isEmpty }
+        return withCovers
+            .sorted { a, b in
+                // Newest first; items without a date (older caches) keep their list order, newest last.
+                let da = a.element.added ?? "", db = b.element.added ?? ""
+                return da != db ? da > db : a.offset > b.offset
+            }
+            .map(\.element)
+            .filter { seen.insert($0.releaseId).inserted }
+            .prefix(limit)
+            .map { $0 }
     }
     public var collectionCount: Int { items.filter { $0.kind == .collection }.count }
     public var wantlistCount: Int { items.filter { $0.kind == .wantlist }.count }

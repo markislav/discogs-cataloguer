@@ -67,7 +67,8 @@ final class LibraryStore {
                                      catnos: summary.labels.compactMap { $0.components(separatedBy: " – ").last },
                                      thumb: summary.thumbURL?.absoluteString,
                                      labels: summary.labels.compactMap { $0.components(separatedBy: " – ").first },
-                                     genres: summary.genres, styles: summary.styles))
+                                     genres: summary.genres, styles: summary.styles,
+                                     added: Date.now.formatted(.iso8601)))
         setLibrary(lib, save: true)
     }
 
