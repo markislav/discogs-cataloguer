@@ -79,10 +79,11 @@ struct CrateDigSplash: View {
         // Further back sleeves sit a little higher and smaller.
         .scaleEffect(isPulled(i) ? 1.08 : 1 - depth * 0.025)
         .offset(y: isPulled(i) ? -110 : -depth * 9 - 40)
-        // Flicked forward: tipped toward her, resting on the crate front.
-        .rotation3DEffect(.degrees(isDown ? -62 : (isPulled(i) ? 0 : -6)), axis: (x: 1, y: 0, z: 0),
-                          anchor: .bottom, perspective: 0.45)
-        .brightness(isDown ? -0.18 : 0)
+        // Flicked forward: tipped a little toward her and dropped against the crate front, as when
+        // flipping through with a finger. Gentle angle and perspective so it stays inside the crate.
+        .rotation3DEffect(.degrees(isDown ? -28 : 0), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.12)
+        .offset(y: isDown ? 34 + depth * 4 : 0)
+        .brightness(isDown ? -0.22 : 0)
     }
 
     private func play() async {

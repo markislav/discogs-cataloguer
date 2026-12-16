@@ -132,6 +132,11 @@ final class CheckHistory {
                     try? FileManager.default.removeItem(at: dir)
                     continue
                 }
+                // Checks from before empty ones were dropped: nothing to see, so tidy them away.
+                if !meta.waiting, meta.summary.hasPrefix("Read 0 spines · 0 you have · 0 picks") {
+                    try? FileManager.default.removeItem(at: dir)
+                    continue
+                }
                 let photos = (0..<meta.photoCount).compactMap { i in
                     UIImage(contentsOfFile: dir.appendingPathComponent("\(i).jpg").path)
                 }
