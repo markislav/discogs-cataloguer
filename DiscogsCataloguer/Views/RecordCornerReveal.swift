@@ -29,7 +29,7 @@ private struct HiddenRecordCorner: ViewModifier {
     @State private var revealed = false
     @State private var found = 0
 
-    func body(content: Content) -> some View {
+    func body(content: Self.Content) -> some View {
         content
             .onScrollGeometryChange(for: CGFloat.self, of: Self.overscroll) { (_: CGFloat, new: CGFloat) in
                 pull = new
