@@ -94,6 +94,10 @@ final class ShelfSession: Identifiable, Hashable {
     private(set) var spines: [SpineResult] = []
     private(set) var findings: [ShelfFinding] = []
     private(set) var claudeState: ClaudeState = .idle
+    /// Set when the first photo turns out to be one item (a single cover) rather than a shelf.
+    private(set) var verdict: ItemVerdict?
+    /// Show the one-item answer instead of shelf results.
+    var showsSingleItem: Bool { verdict != nil && photos.count == 1 }
     @ObservationIgnored private var lines: [[TextLine]] = []
     @ObservationIgnored private var adviceTask: Task<Void, Never>?
 
@@ -135,12 +139,23 @@ final class ShelfSession: Identifiable, Hashable {
     func add(_ photo: CapturedPhoto, store: LibraryStore, settings: AppSettings) async {
         photos.append(photo)
         phase = .reading(0)
+        // The first photo may be a single cover: read it as one item alongside the spine reading.
+        let isFirst = photos.count == 1
+        async let cover: ImageTools.CoverRead? = isFirst ? ImageTools.coverRead(photo.image) : nil
         let newLines = await ImageTools.spineLines(photo.image) { value in
             Task { @MainActor in self.phase = .reading(value) }
         }
         lines += newLines
         spines = store.index.checkSpines(lines)
-        startAdvice(store: store, settings: settings)
+        if let read = await cover, read.looksLikeOneItem {
+            verdict = await ItemCheck.run(barcodes: read.barcodes, coverText: read.text,
+                                          index: store.index, discogs: settings.discogs())
+        }
+        if showsSingleItem {
+            phase = .done          // no point looking up stray words from one cover
+        } else {
+            startAdvice(store: store, settings: settings)
+        }
     }
 
     private func startAdvice(store: LibraryStore, settings: AppSettings) {
@@ -211,8 +226,41 @@ struct ShelfCheckView: View {
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                statusView
+                if !session.showsSingleItem { statusView }
             }
+
+            if session.showsSingleItem, let v = session.verdict {
+                Section {
+                    VerdictCard(verdict: v) {
+                        if let id = v.releaseId { openRelease = ReleaseRef(releaseId: id, alternatives: v.alternatives) }
+                    }
+                } footer: {
+                    Text(v.source == .library
+                         ? "Matched your collection on the phone. Tap for details."
+                         : "Tap to add it to the collection or wantlist. Photographing a whole shelf? Tap \"More of this shelf\".")
+                }
+            } else {
+                shelfSections
+            }
+        }
+        .navigationTitle(session.showsSingleItem ? "Check" : "Shelf")
+        .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.success, trigger: session.wanted.count + session.worthALook.count) { old, new in new > old }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in
+                Task { await session.add(CapturedPhoto(label: "Shelf", image: image), store: store, settings: settings) }
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
+        .task {
+            guard !started else { return }
+            started = true
+            await session.add(session.firstPhoto, store: store, settings: settings)
+        }
+    }
+
+    @ViewBuilder private var shelfSections: some View {
 
             if !session.wanted.isEmpty {
                 Section {
@@ -278,22 +326,6 @@ struct ShelfCheckView: View {
             } footer: {
                 Text("Spines the phone couldn't read aren't listed. For a missing one, take a closer photo or scan its barcode.")
             }
-        }
-        .navigationTitle("Shelf")
-        .navigationBarTitleDisplayMode(.inline)
-        .sensoryFeedback(.success, trigger: session.wanted.count + session.worthALook.count) { old, new in new > old }
-        .fullScreenCover(isPresented: $showCamera) {
-            CameraPicker { image in
-                Task { await session.add(CapturedPhoto(label: "Shelf", image: image), store: store, settings: settings) }
-            }
-            .ignoresSafeArea()
-        }
-        .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
-        .task {
-            guard !started else { return }
-            started = true
-            await session.add(session.firstPhoto, store: store, settings: settings)
-        }
     }
 
     @ViewBuilder private var statusView: some View {
@@ -370,10 +402,43 @@ extension CapturedPhoto: Hashable {
 
 // MARK: - Ownership badge
 
+/// The answer for a photo of one item.
+struct VerdictCard: View {
+    let verdict: ItemVerdict
+    var onTap: () -> Void
+
+    var body: some View {
+        let (style, headline, detail) = Self.describe(verdict.ownership)
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 6) {
+                OwnershipBadge(style: style, text: headline, font: .title3.bold())
+                Text(verdict.title).font(.headline).foregroundStyle(.primary)
+                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .disabled(verdict.releaseId == nil)
+        .sensoryFeedback(.success, trigger: verdict.title)
+    }
+
+    static func describe(_ o: Ownership) -> (OwnershipBadge.Style, String, String) {
+        switch o {
+        case .ownExact(let items): (.owned, "You have this", items.map(\.shortDescription).joined(separator: "; "))
+        case .ownAlbum(let items): (.ownAlbum, "You have this album, another pressing",
+                                    "Yours: " + items.map(\.shortDescription).joined(separator: "; "))
+        case .wanted: (.wanted, "On your wantlist!", "")
+        case .notOwned: (.notOwned, "Not in your collection", "")
+        }
+    }
+}
+
 struct OwnershipBadge: View {
     enum Style { case owned, ownAlbum, wanted, notOwned, unknown }
     let style: Style
     let text: String
+    var font: Font = .caption.bold()
 
     var body: some View {
         let (icon, color): (String, Color) = switch style {
@@ -384,7 +449,7 @@ struct OwnershipBadge: View {
         case .unknown: ("questionmark.circle", .secondary)
         }
         Label(text, systemImage: icon)
-            .font(.caption.bold())
+            .font(font)
             .foregroundStyle(color)
     }
 }

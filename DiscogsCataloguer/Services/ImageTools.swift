@@ -34,6 +34,35 @@ enum ImageTools {
             .compactMap { $0.topCandidates(1).first?.string }
     }
 
+    /// A whole-photo read, to tell a single cover from a shelf.
+    struct CoverRead: Sendable {
+        let barcodes: [String]
+        /// Biggest text first.
+        let text: String
+        /// Height of the biggest line, as a fraction of the photo's height.
+        let biggestText: Double
+
+        /// A barcode, or big lettering filling a good part of the frame (a shelf of spines is
+        /// all small print).
+        var looksLikeOneItem: Bool { !barcodes.isEmpty || biggestText >= 0.04 }
+    }
+
+    static func coverRead(_ image: UIImage) async -> CoverRead {
+        await Task.detached(priority: .userInitiated) {
+            guard let cg = ImageTools.normalized(image, maxDimension: 3000).cgImage else {
+                return CoverRead(barcodes: [], text: "", biggestText: 0)
+            }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([request])
+            let results = (request.results ?? []).sorted { $0.boundingBox.height > $1.boundingBox.height }
+            return CoverRead(barcodes: ImageTools.barcodes(in: cg),
+                             text: results.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n"),
+                             biggestText: Double(results.first?.boundingBox.height ?? 0))
+        }.value
+    }
+
     /// Text with positions, read in three orientations (upright, and spines reading up or down).
     /// One array per orientation, for `LibraryIndex.checkSpines`.
     ///
