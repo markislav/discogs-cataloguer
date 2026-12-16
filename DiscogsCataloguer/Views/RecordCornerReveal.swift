@@ -31,30 +31,34 @@ private struct HiddenRecordCorner: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onScrollGeometryChange(for: CGFloat.self) { geo in
-                let end = max(geo.contentSize.height + geo.contentInsets.bottom - geo.containerSize.height,
-                              -geo.contentInsets.top)
-                return max(0, geo.contentOffset.y - end)
-            } action: { _, new in
+            .onScrollGeometryChange(for: CGFloat.self, of: Self.overscroll) { (_: CGFloat, new: CGFloat) in
                 pull = new
                 update()
             }
-            .onScrollPhaseChange { _, phase in
+            .onScrollPhaseChange { (_: ScrollPhase, phase: ScrollPhase) in
                 touching = phase == .interacting
                 update()
             }
-            .overlay(alignment: .bottom) {
-                PeekingRecord(rise: min(1, pull / reach), holding: holding, holdTime: holdTime)
-                    .padding(.bottom, 14)
-                    .opacity(pull > 6 ? 1 : 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: holding) { _, new in new }
+            .overlay(alignment: .bottom) { hint }
             .sensoryFeedback(.success, trigger: found)
             .fullScreenCover(isPresented: $revealed) {
                 RecordCorner(items: items)
             }
+    }
+
+    private var hint: some View {
+        PeekingRecord(rise: min(1, pull / reach), holding: holding, holdTime: holdTime)
+            .padding(.bottom, 14)
+            .opacity(pull > 6 ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// How far the page has been dragged past its last row.
+    private static func overscroll(_ geo: ScrollGeometry) -> CGFloat {
+        let bottom: CGFloat = geo.contentSize.height + geo.contentInsets.bottom - geo.containerSize.height
+        let end: CGFloat = max(bottom, -geo.contentInsets.top)
+        return max(0, geo.contentOffset.y - end)
     }
 
     /// Start the hold when she's pulled far enough with her finger still down; drop it if she lets go.
@@ -121,6 +125,7 @@ private struct PeekingRecord: View {
                 .foregroundStyle(.secondary)
                 .contentTransition(.opacity)
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: holding)
         .onChange(of: holding) { _, now in
             if now {
                 withAnimation(.linear(duration: holdTime)) { fill = 1 }
