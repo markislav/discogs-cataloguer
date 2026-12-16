@@ -10,6 +10,7 @@ final class LibraryStore {
     private(set) var library = Library()
     private(set) var index = LibraryIndex([])
     private(set) var profile = TasteProfile([])
+    private(set) var stats = CrateStats([])
     private(set) var syncing = false
     private(set) var progress = ""
     private(set) var lastError: String?
@@ -76,6 +77,7 @@ final class LibraryStore {
         library = lib
         index = LibraryIndex(lib.items)
         profile = TasteProfile(lib.items)
+        stats = CrateStats(lib.items)
         if save, let data = try? JSONEncoder().encode(lib) { try? data.write(to: fileURL, options: .atomic) }
     }
 }

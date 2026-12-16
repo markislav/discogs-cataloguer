@@ -5,6 +5,7 @@ import CatalogCore
 struct HistoryView: View {
     @Query(sort: \CatalogEntry.addedAt, order: .reverse) private var entries: [CatalogEntry]
     @Environment(\.modelContext) private var context
+    @Environment(LibraryStore.self) private var store
 
     /// Entries grouped by the day they were added, newest day first.
     private var days: [(day: Date, entries: [CatalogEntry])] {
@@ -23,27 +24,36 @@ struct HistoryView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            List {
+                if store.stats.records > 0 {
+                    Section {
+                        CrateStatsCard(stats: store.stats)
+                            .listRowBackground(Theme.card)
+                    } header: {
+                        Text("Your crate")
+                    }
+                }
                 if entries.isEmpty {
-                    ContentUnavailableView("Nothing added yet", systemImage: "opticaldisc",
-                                           description: Text("Records you add from the Add tab show up here."))
+                    Section {
+                        ContentUnavailableView("Nothing added yet", systemImage: "opticaldisc",
+                                               description: Text("Records you add from the Add tab show up here."))
+                            .listRowBackground(Color.clear)
+                    }
                 } else {
-                    List {
-                        ForEach(days, id: \.day) { group in
-                            Section(dayTitle(group.day)) {
-                                ForEach(group.entries) { entry in
-                                    row(entry)
-                                }
-                                .onDelete { offsets in
-                                    for index in offsets { context.delete(group.entries[index]) }
-                                }
+                    ForEach(days, id: \.day) { group in
+                        Section(dayTitle(group.day)) {
+                            ForEach(group.entries) { entry in
+                                row(entry)
+                            }
+                            .onDelete { offsets in
+                                for index in offsets { context.delete(group.entries[index]) }
                             }
                         }
                     }
                 }
             }
             .crateBackground()
-            .navigationTitle("Recently added")
+            .navigationTitle("My crate")
         }
     }
 

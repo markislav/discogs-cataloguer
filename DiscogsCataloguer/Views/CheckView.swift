@@ -6,14 +6,14 @@ import CatalogCore
 struct CheckView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryStore.self) private var store
+    @Environment(CheckHistory.self) private var history
+    @Environment(Connectivity.self) private var connectivity
     @AppStorage("welcomeDismissed") private var welcomeDismissed = false
     @State private var showCamera = false
     @State private var showScanner = false
     @State private var showTips = false
     @State private var libraryRequest: String?
     @State private var shelf: ShelfSession?
-    /// Recent checks, newest first, so going back doesn't lose a shop's results.
-    @State private var recent: [ShelfSession] = []
     @State private var query = ""
     @State private var openRelease: ReleaseRef?
 
@@ -67,7 +67,7 @@ struct CheckView: View {
                         Button { showTips = true } label: { Label("Tips for good shelf photos", systemImage: "questionmark.circle") }
                             .font(.footnote)
 
-                        if !recent.isEmpty { recentChecks }
+                        if !history.sessions.isEmpty { recentChecks }
                     }
                 }
                 .padding()
@@ -99,8 +99,12 @@ struct CheckView: View {
     }
 
     private func open(_ session: ShelfSession) {
-        recent.insert(session, at: 0)
-        if recent.count > 10 { recent.removeLast(recent.count - 10) }
+        history.add(session)
+        shelf = session
+    }
+
+    private func reopen(_ session: ShelfSession) {
+        session.markSeen()
         shelf = session
     }
 
@@ -128,7 +132,16 @@ struct CheckView: View {
                 .disabled(store.syncing)
                 .accessibilityHint("Refreshes your collection from Discogs")
             }
-            if let error = store.lastError { Text(error).font(.caption).foregroundStyle(.red) }
+            if !connectivity.isOnline {
+                Label(history.waitingCount > 0
+                      ? "No signal · \(history.waitingCount) check\(history.waitingCount == 1 ? "" : "s") will finish when you're back online"
+                      : "No signal · checks use the copy of your collection on this phone",
+                      systemImage: "wifi.slash")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.wanted)
+            } else if let error = store.lastError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -152,15 +165,23 @@ struct CheckView: View {
     private var recentChecks: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Recent checks").font(.headline)
-            ForEach(recent) { session in
-                Button { shelf = session } label: {
+            ForEach(history.sessions) { session in
+                Button { reopen(session) } label: {
                     HStack(spacing: 12) {
                         Image(uiImage: session.firstPhoto.image).resizable().scaledToFill()
                             .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.summaryLine).font(.subheadline).lineLimit(2)
-                            Text(session.createdAt.formatted(.relative(presentation: .named)))
-                                .font(.caption).foregroundStyle(.secondary)
+                            if session.waitingForSignal {
+                                Label("Waiting for signal", systemImage: "wifi.slash")
+                                    .font(.caption.weight(.medium)).foregroundStyle(Theme.wanted)
+                            } else if session.finishedWhileAway {
+                                Label("Finished checking", systemImage: "sparkles")
+                                    .font(.caption.weight(.medium)).foregroundStyle(Theme.accent)
+                            } else {
+                                Text(session.createdAt.formatted(.relative(presentation: .named)))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -210,25 +231,86 @@ final class ShelfSession: Identifiable, Hashable {
     var showsSingleItem: Bool { verdict != nil && photos.count == 1 }
     @ObservationIgnored private var lines: [[TextLine]] = []
     @ObservationIgnored private var adviceTask: Task<Void, Never>?
+    /// The first photo's cover read, kept so a single-item check can finish once back online.
+    @ObservationIgnored private var coverRead: ImageTools.CoverRead?
+    /// Photos saved from an earlier run of the app, read when the check is next opened.
+    @ObservationIgnored private var queued: [CapturedPhoto] = []
+    @ObservationIgnored private var savedSummary: String?
+    /// Called whenever something worth saving changes.
+    @ObservationIgnored var onSave: ((ShelfSession) -> Void)?
+
+    /// Checked with no signal: matched against the collection on the phone, Discogs lookups still to do.
+    private(set) var waitingForSignal = false
+    /// Finished after coming back online and not opened since.
+    private(set) var finishedWhileAway = false
 
     enum ClaudeState: Equatable { case idle, working, done(picks: Int, cost: Double), failed(String) }
 
     nonisolated static func == (a: ShelfSession, b: ShelfSession) -> Bool { a === b }
     nonisolated func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
 
+    let id: UUID
     let firstPhoto: CapturedPhoto
-    let createdAt = Date()
-    @ObservationIgnored private var begun = false
-    init(first: CapturedPhoto) { firstPhoto = first }
+    let createdAt: Date
+    @ObservationIgnored private(set) var begun = false
 
-    /// Reads the first photo, once (reopening a recent check doesn't read it again).
-    func begin(store: LibraryStore, settings: AppSettings) async {
+    init(first: CapturedPhoto) {
+        id = UUID(); firstPhoto = first; createdAt = .now; queued = [first]
+    }
+
+    /// A check saved by an earlier run of the app.
+    init(restoring id: UUID, createdAt: Date, photos: [CapturedPhoto], summary: String, waiting: Bool, finishedWhileAway: Bool) {
+        self.id = id; self.createdAt = createdAt; firstPhoto = photos[0]; queued = photos
+        savedSummary = summary; waitingForSignal = waiting; self.finishedWhileAway = finishedWhileAway
+    }
+
+    /// Every photo, including ones not read yet.
+    var allPhotos: [CapturedPhoto] { photos + queued }
+
+    /// Reads the photos, once (reopening a recent check doesn't read them again).
+    func begin(store: LibraryStore, settings: AppSettings, online: Bool) async {
         guard !begun else { return }
         begun = true
-        await add(firstPhoto, store: store, settings: settings)
+        let toRead = queued
+        queued = []
+        for photo in toRead { await read(photo, store: store, settings: settings, online: online) }
+        finish(store: store, settings: settings, online: online)
+    }
+
+    func add(_ photo: CapturedPhoto, store: LibraryStore, settings: AppSettings, online: Bool) async {
+        await read(photo, store: store, settings: settings, online: online)
+        finish(store: store, settings: settings, online: online)
+    }
+
+    /// Back online: do the Discogs lookups that were skipped.
+    func resume(store: LibraryStore, settings: AppSettings) async {
+        guard waitingForSignal else { return }
+        if !begun {
+            // Saved before the app closed: read the photos again, this time with signal.
+            waitingForSignal = false
+            await begin(store: store, settings: settings, online: true)
+        } else {
+            waitingForSignal = false
+            if verdict?.source != .library, let read = coverRead, read.looksLikeOneItem {
+                verdict = await ItemCheck.run(barcodes: read.barcodes, coverText: read.text,
+                                              index: store.index, discogs: settings.discogs())
+            }
+            finish(store: store, settings: settings, online: true)
+        }
+        await adviceTask?.value
+        finishedWhileAway = true
+        onSave?(self)
+    }
+
+    /// The check has been looked at.
+    func markSeen() {
+        guard finishedWhileAway else { return }
+        finishedWhileAway = false
+        onSave?(self)
     }
 
     var summaryLine: String {
+        if !begun, let savedSummary { return savedSummary }
         if showsSingleItem, let v = verdict { return DisplayName.clean(v.title) }
         return "Read \(spines.count) spines · \(alreadyHaveAlbums.count) you have · \(worthALook.count) pick\(worthALook.count == 1 ? "" : "s") for you"
     }
@@ -280,7 +362,7 @@ final class ShelfSession: Identifiable, Hashable {
         }
     }
 
-    func add(_ photo: CapturedPhoto, store: LibraryStore, settings: AppSettings) async {
+    private func read(_ photo: CapturedPhoto, store: LibraryStore, settings: AppSettings, online: Bool) async {
         photos.append(photo)
         phase = .reading(0)
         // The first photo may be a single cover: read it as one item alongside the spine reading.
@@ -292,14 +374,27 @@ final class ShelfSession: Identifiable, Hashable {
         lines += newLines
         spines = store.index.checkSpines(lines)
         if let read = await cover, read.looksLikeOneItem {
+            coverRead = read
+            // With no signal only the collection on the phone is checked.
             verdict = await ItemCheck.run(barcodes: read.barcodes, coverText: read.text,
-                                          index: store.index, discogs: settings.discogs())
+                                          index: store.index, discogs: online ? settings.discogs() : nil)
         }
-        if showsSingleItem {
+        onSave?(self)
+    }
+
+    private func finish(store: LibraryStore, settings: AppSettings, online: Bool) {
+        let settled = showsSingleItem && verdict?.source == .library
+        if online { waitingForSignal = false }
+        if !online && !settled {
+            // Everything that can be done on the phone is done; the rest waits for signal.
+            waitingForSignal = true
+            phase = .done
+        } else if showsSingleItem {
             phase = .done          // no point looking up stray words from one cover
         } else {
             startAdvice(store: store, settings: settings)
         }
+        onSave?(self)
     }
 
     private func startAdvice(store: LibraryStore, settings: AppSettings) {
@@ -318,7 +413,7 @@ final class ShelfSession: Identifiable, Hashable {
                     self.phase = looked >= planned ? .done : .lookingUp(done: looked, of: planned)
                 }
             }
-            if !Task.isCancelled { phase = .done; _ = final }
+            if !Task.isCancelled { phase = .done; _ = final; onSave?(self) }
         }
     }
 
@@ -346,6 +441,7 @@ struct ShelfCheckView: View {
     let session: ShelfSession
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryStore.self) private var store
+    @Environment(Connectivity.self) private var connectivity
     @State private var showCamera = false
     @State private var openRelease: ReleaseRef?
     @State private var showHave = false
@@ -371,7 +467,16 @@ struct ShelfCheckView: View {
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                if !session.showsSingleItem { statusView }
+                if session.waitingForSignal {
+                    Label {
+                        Text("**No signal.** Your collection and wantlist were checked on the phone. Picks and the rest will finish by themselves once you're back online, even if you close the app.")
+                    } icon: {
+                        Image(systemName: "wifi.slash").foregroundStyle(Theme.wanted)
+                    }
+                    .font(.footnote)
+                } else if !session.showsSingleItem {
+                    statusView
+                }
             }
 
             if session.showsSingleItem, let v = session.verdict {
@@ -406,12 +511,17 @@ struct ShelfCheckView: View {
         .crateBackground()
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
-                Task { await session.add(CapturedPhoto(label: "Shelf", image: image), store: store, settings: settings) }
+                Task {
+                    await session.add(CapturedPhoto(label: "Shelf", image: image), store: store, settings: settings,
+                                      online: connectivity.isOnline)
+                }
             }
             .ignoresSafeArea()
         }
         .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
-        .task { await session.begin(store: store, settings: settings) }
+        .task { await session.begin(store: store, settings: settings, online: connectivity.isOnline) }
+        .onAppear { session.markSeen() }
+        .onChange(of: session.finishedWhileAway) { _, finished in if finished { session.markSeen() } }
     }
 
     @ViewBuilder private var shelfSections: some View {

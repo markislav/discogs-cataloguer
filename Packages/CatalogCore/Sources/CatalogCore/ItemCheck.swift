@@ -18,11 +18,12 @@ public struct ItemVerdict: Sendable, Equatable {
 /// 1. a barcode → Discogs (exact pressing),
 /// 2. the cover's big text → her library on the phone (works with no signal),
 /// 3. the cover's big text → Discogs, kept only when the cover names both artist and title.
+/// With no signal (`discogs` nil) only step 2 runs.
 public enum ItemCheck {
     public static func run(barcodes: [String], coverText: String,
-                           index: LibraryIndex, discogs: DiscogsSearching) async -> ItemVerdict? {
+                           index: LibraryIndex, discogs: DiscogsSearching?) async -> ItemVerdict? {
         let codes = barcodes.map(Norm.digits).filter { $0.count >= 8 }
-        if !codes.isEmpty {
+        if let discogs, !codes.isEmpty {
             let id = Identifier(discogs: discogs, reader: nil)
             if case .candidates(let ranked, _, _)? = try? await id.start(onDevice: Evidence(barcodes: codes), photos: []) {
                 let matching = ranked.filter { $0.reasons.contains("Barcode matches") }
@@ -42,6 +43,7 @@ public enum ItemCheck {
                                source: .library)
         }
 
+        guard let discogs else { return nil }
         let id = Identifier(discogs: discogs, reader: nil)
         guard case .candidates(let ranked, _, _)? = try? await id.start(onDevice: Evidence(ocrText: coverText), photos: []) else {
             return nil

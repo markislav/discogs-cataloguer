@@ -1,0 +1,53 @@
+import XCTest
+@testable import CatalogCore
+
+final class CrateStatsTests: XCTestCase {
+    private func item(_ id: Int, _ artist: String, year: Int?, formats: [String], kind: DiscogsItem.Kind = .collection,
+                      label: String = "Mushroom", styles: [String] = [], added: String? = nil) -> DiscogsItem {
+        DiscogsItem(kind: kind, releaseId: id, masterId: nil, artist: artist, title: "T\(id)", year: year,
+                    formats: formats, catnos: [], thumb: nil, labels: [label], styles: styles, added: added)
+    }
+
+    func testCountsFormatsDecadesAndMonths() throws {
+        let now = ISO8601DateFormatter().date(from: "2026-12-16T10:00:00Z")!
+        let items = [
+            item(1, "Jimmy Barnes", year: 1984, formats: ["Vinyl", "LP", "Album"], styles: ["Pub Rock"], added: "2026-12-01T09:00:00-08:00"),
+            item(1, "Jimmy Barnes", year: 1984, formats: ["Vinyl", "LP", "Album"]),          // second copy
+            item(2, "Jimmy Barnes (2)", year: 1991, formats: ["CD", "Album"], added: "2026-11-20T09:00:00Z"),
+            item(3, "Kate Bush", year: 1978, formats: ["Cassette", "Album"], added: "2025-06-01T09:00:00Z"),
+            item(4, "Various", year: nil, formats: ["DVD"], label: "Not On Label"),
+            item(5, "Someone", year: 2001, formats: ["Vinyl"], kind: .wantlist),
+        ]
+        let s = CrateStats(items, now: now)
+        XCTAssertEqual(s.records, 4)
+        XCTAssertEqual(s.copies, 5)
+        XCTAssertEqual(s.wanted, 1)
+        XCTAssertEqual(s.artists, 2)
+        XCTAssertEqual(s.formats.map(\.name), ["Vinyl", "CD", "Cassette", "DVD"])
+        XCTAssertEqual(s.decades.map(\.name), ["1970s", "1980s", "1990s"])
+        XCTAssertEqual(s.topArtists.first, .init(name: "Jimmy Barnes", count: 2))
+        XCTAssertEqual(s.topLabels.map(\.name), ["Mushroom"])
+        XCTAssertEqual(s.addedByMonth.count, 12)
+        XCTAssertEqual(s.addedByMonth.last, .init(name: "2026-12", count: 1))
+        XCTAssertEqual(s.addedThisYear, 2)
+        XCTAssertEqual(s.oldest?.artist, "Kate Bush")
+    }
+
+    func testEmptyLibrary() {
+        let s = CrateStats([])
+        XCTAssertEqual(s.records, 0)
+        XCTAssertTrue(s.formats.isEmpty)
+        XCTAssertNil(s.oldest)
+    }
+
+    func testOfflineItemCheckUsesOnlyTheLibrary() async {
+        let index = LibraryIndex([item(9, "Kate Bush", year: 1978, formats: ["Vinyl"])].map {
+            DiscogsItem(kind: .collection, releaseId: 9, masterId: nil, artist: $0.artist, title: "The Kick Inside",
+                        year: 1978, formats: ["Vinyl"], catnos: [], thumb: nil)
+        })
+        let hit = await ItemCheck.run(barcodes: ["5099902987927"], coverText: "KATE BUSH\nTHE KICK INSIDE", index: index, discogs: nil)
+        XCTAssertEqual(hit?.source, .library)
+        let miss = await ItemCheck.run(barcodes: ["5099902987927"], coverText: "SOMETHING ELSE ENTIRELY", index: index, discogs: nil)
+        XCTAssertNil(miss)
+    }
+}
