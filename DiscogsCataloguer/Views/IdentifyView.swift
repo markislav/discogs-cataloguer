@@ -91,7 +91,9 @@ struct CandidatesView: View {
                 Button {
                     Task { await model.select(top) }
                 } label: {
-                    Label("Review & add", systemImage: "plus.circle.fill").frame(maxWidth: .infinity)
+                    Label(model.isPicking ? "Use this one" : "Review & add",
+                          systemImage: model.isPicking ? "checkmark.circle.fill" : "plus.circle.fill")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

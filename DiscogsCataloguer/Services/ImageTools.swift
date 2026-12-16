@@ -34,6 +34,49 @@ enum ImageTools {
             .compactMap { $0.topCandidates(1).first?.string }
     }
 
+    /// A flat-lay haul photo split into items, each with its own cropped image.
+    static func haulRead(_ image: UIImage) async -> [(region: HaulRegion, crop: UIImage)] {
+        await Task.detached(priority: .userInitiated) {
+            let upright = ImageTools.normalized(image, maxDimension: 4000)
+            guard let cg = upright.cgImage else { return [] }
+
+            let rects = VNDetectRectanglesRequest()
+            rects.maximumObservations = 40
+            rects.minimumSize = 0.08                 // of the shorter side
+            rects.minimumAspectRatio = 0.5           // cassettes (~0.63) up to square sleeves
+            rects.maximumAspectRatio = 1.0
+            rects.quadratureTolerance = 25           // photos aren't taken perfectly overhead
+            rects.minimumConfidence = 0.5
+            let codes = VNDetectBarcodesRequest()
+            codes.symbologies = [.ean13, .ean8, .upce, .code128, .itf14]
+            let text = VNRecognizeTextRequest()
+            text.recognitionLevel = .accurate
+            text.usesLanguageCorrection = false
+            try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([rects, codes, text])
+
+            func box(_ r: CGRect) -> Box { Box(x: r.minX, y: r.minY, width: r.width, height: r.height) }
+            let regions = HaulLayout.regions(
+                rects: (rects.results ?? []).map { box($0.boundingBox) },
+                codes: (codes.results ?? []).compactMap { o in
+                    o.payloadStringValue.map { HaulLayout.Code(value: $0, box: box(o.boundingBox)) }
+                },
+                lines: (text.results ?? []).compactMap { o in
+                    o.topCandidates(1).first.map {
+                        TextLine(text: $0.string, midX: o.boundingBox.midX, midY: o.boundingBox.midY, height: o.boundingBox.height)
+                    }
+                })
+
+            let w = Double(cg.width), h = Double(cg.height)
+            return regions.map { r in
+                // Vision's origin is bottom-left; image pixels start top-left.
+                let rect = CGRect(x: r.box.x * w, y: (1 - r.box.y - r.box.height) * h,
+                                  width: r.box.width * w, height: r.box.height * h).integral
+                let crop = cg.cropping(to: rect).map { UIImage(cgImage: $0) } ?? upright
+                return (r, crop)
+            }
+        }.value
+    }
+
     /// A whole-photo read, to tell a single cover from a shelf.
     struct CoverRead: Sendable {
         let barcodes: [String]

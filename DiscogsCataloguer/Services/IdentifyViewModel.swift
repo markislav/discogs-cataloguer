@@ -23,6 +23,10 @@ final class IdentifyViewModel: Identifiable, Hashable {
     /// What the phone read on the cover, to pre-fill the "type what's printed" form.
     private(set) var coverGuess = (artist: "", title: "", catno: "")
 
+    /// Set when choosing a release for someone else (a haul row) instead of adding it here.
+    @ObservationIgnored var onPick: ((Candidate) -> Void)?
+    var isPicking: Bool { onPick != nil }
+
     let settings: AppSettings
     let discogs: DiscogsClient
     @ObservationIgnored private let identifier: Identifier
@@ -74,6 +78,7 @@ final class IdentifyViewModel: Identifiable, Hashable {
 
     /// Load full details of a candidate for review / adding (free Discogs call).
     func select(_ candidate: Candidate) async {
+        if let onPick { onPick(candidate); return }
         do {
             selected = try await discogs.releaseSummary(candidate.id)
             ownedCopies = (try? await discogs.ownedCopies(username: settings.username, releaseId: candidate.id)) ?? 0
