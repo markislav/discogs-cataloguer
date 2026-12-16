@@ -155,11 +155,21 @@ public struct SeenItem: Sendable, Equatable {
     public init(artist: String, title: String, catno: String = "", barcode: String = "", format: String = "", box: Box? = nil) {
         self.artist = artist; self.title = title; self.catno = catno; self.barcode = barcode; self.format = format; self.box = box
     }
+    /// Discogs' name for the format Gemini saw ("CD", "Vinyl", "Cassette", "DVD"), if it said.
+    public var discogsFormat: String? {
+        let f = format.lowercased()
+        if f.contains("cd") || f.contains("compact disc") { return "CD" }
+        if f.contains("vinyl") || f.contains("lp") || f.contains("record") || f == "7\"" || f == "12\"" { return "Vinyl" }
+        if f.contains("cassette") || f.contains("tape") { return "Cassette" }
+        if f.contains("dvd") || f.contains("blu") { return "DVD" }
+        return nil
+    }
+
     /// "Artist – Title" (or whichever was read).
     public var display: String { [artist, title].filter { !$0.isEmpty }.joined(separator: " – ") }
     public var facts: ItemFacts {
         ItemFacts(artist: artist, title: title, catalogNumbers: catno.isEmpty ? [] : [catno],
-                  barcodes: barcode.isEmpty ? [] : [barcode], format: format)
+                  barcodes: barcode.isEmpty ? [] : [barcode], format: discogsFormat ?? "")
     }
 }
 

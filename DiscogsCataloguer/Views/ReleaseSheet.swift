@@ -46,6 +46,15 @@ struct ReleaseSheet: View {
                         }
                     } else {
                         Section {
+                            // The same album comes on CD, vinyl and tape: make the format of this
+                            // release hard to miss before it's added.
+                            let format = summary.formats.first?.components(separatedBy: ",").first?
+                                .trimmingCharacters(in: .whitespaces) ?? ""
+                            if !format.isEmpty {
+                                Label("This is the \(format) release", systemImage: formatIcon(format))
+                                    .font(.headline)
+                                    .foregroundStyle(Theme.accent)
+                            }
                             Button { addingToCollection = true } label: {
                                 Label("Bought it: add to collection", systemImage: "plus.circle.fill")
                             }
@@ -135,6 +144,16 @@ struct ReleaseSheet: View {
             wantState = .done
         } catch {
             wantState = .failed(error.localizedDescription)
+        }
+    }
+
+    private func formatIcon(_ format: String) -> String {
+        switch format.lowercased() {
+        case "cd", "cdr", "sacd": return "opticaldisc"
+        case "vinyl", "lp": return "record.circle"
+        case "cassette": return "recordingtape"
+        case "dvd", "blu-ray": return "play.rectangle"
+        default: return "square.stack"
         }
     }
 }

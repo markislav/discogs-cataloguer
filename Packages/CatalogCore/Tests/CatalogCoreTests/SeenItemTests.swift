@@ -56,6 +56,9 @@ final class SeenItemTests: XCTestCase {
         XCTAssertFalse(Recommender.plausible(candidate(4, "鄭秀文* - 放低"), seen: seen))
         XCTAssertEqual(Recommender.lookupQueries(seen: SeenItem(artist: "鄭秀文 = Sammi Cheng", title: "濃情", catno: "0630-17219-4")),
                        [["catno": "0630-17219-4"], ["q": "鄭秀文 濃情"], ["q": "Sammi Cheng 濃情"]])
+        // A CD on the shelf is looked for as a CD first (not the LP of the same album).
+        XCTAssertEqual(Recommender.lookupQueries(seen: SeenItem(artist: "U2", title: "How To Dismantle An Atomic Bomb", format: "Compact Disc")),
+                       [["q": "U2 How To Dismantle An Atomic Bomb", "format": "CD"], ["q": "U2 How To Dismantle An Atomic Bomb"]])
     }
 
     func testDisplayNameDropsDiscogsStar() {

@@ -225,8 +225,15 @@ public enum Recommender {
         return artistOK && titleOK
     }
 
-    /// Discogs searches for an item Gemini read.
+    /// Discogs searches for an item Gemini read. With the format known (a CD on the shelf), each
+    /// search is first made for that format, then without it in case Discogs files it differently.
     public static func lookupQueries(seen: SeenItem) -> [[String: String]] {
+        let base = lookupQueriesAnyFormat(seen: seen)
+        guard let format = seen.discogsFormat else { return base }
+        return base.map { $0.merging(["format": format]) { a, _ in a } } + base
+    }
+
+    static func lookupQueriesAnyFormat(seen: SeenItem) -> [[String: String]] {
         var out: [[String: String]] = []
         let catno = seen.catno.trimmingCharacters(in: .whitespaces)
         if Norm.key(catno).count >= 4, Norm.digits(catno).count >= 2 { out.append(["catno": catno]) }
