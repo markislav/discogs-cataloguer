@@ -178,13 +178,54 @@ public enum Recommender {
     }
 
     /// Does a Discogs search hit plausibly correspond to the spine text? (Free-text search is loose.)
+    /// The artist must be on the spine, and so must the album: an artist-only read ("ALICE COOPER")
+    /// mustn't be taken as whichever Alice Cooper album Discogs lists first. Spines are often read
+    /// cut short ("Supposed For"), so one distinctive title word is enough.
     public static func plausible(_ c: Candidate, for spineText: String) -> Bool {
         let spine = Text.tokens(spineText, dropStopwords: false)
-        let hit = Text.tokens(c.title, dropStopwords: true)
-        guard !hit.isEmpty else { return false }
-        let coverage = Text.coverage(hit, in: spine)
-        let matchedChars = hit.filter { Set(spine).contains($0) }.joined().count
-        return coverage >= 0.6 && matchedChars >= 6
+        let parts = c.title.components(separatedBy: " - ")
+        let artistPart = parts.count > 1 ? parts[0] : ""
+        let titlePart = parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : c.title
+        let artist = Text.artistTokens(artistPart)
+        let title = Text.tokens(titlePart, dropStopwords: true)
+        guard !title.isEmpty else { return false }
+
+        let artistOK = artist.isEmpty || Text.coverage(artist, in: spine) >= 0.5
+        guard artistOK else { return false }
+        let titleOnly = title.filter { !artist.contains($0) }
+        if titleOnly.isEmpty {
+            // Self-titled ("Anastacia - Anastacia"): the name on the spine is the title.
+            return !artist.isEmpty || Text.coverage(title, in: spine) >= 0.75
+        }
+        let distinctiveHit = titleOnly.contains { w in
+            w.count >= 4 && !Text.generic.contains(w) && Text.coverage([w], in: spine) == 1
+        }
+        let matchedChars = (artist + titleOnly).filter { Text.coverage([$0], in: spine) == 1 }.joined().count
+        return (distinctiveHit || Text.coverage(titleOnly, in: spine) >= 0.5) && matchedChars >= 6
+    }
+
+    /// Discogs queries for one spine, best first: the cleaned text, then without its last word
+    /// (spines are often read cut off), then its first few words (two spines read as one line).
+    public static func lookupQueries(_ spineText: String) -> [String] {
+        var words: [String] = []
+        for raw in spineText.split(whereSeparator: { $0.isWhitespace }) {
+            let w = String(raw).trimmingCharacters(in: .punctuationCharacters)
+            let letters = w.filter(\.isLetter).count, digits = w.filter(\.isNumber).count
+            // Catalogue numbers, barcodes and misread junk ("857384607ÍíŘ") don't help a text search.
+            // Web addresses and label codes ("warner.esp") aren't part of the name.
+            guard letters >= 2, digits == 0, !w.contains(".") else { continue }
+            if !words.contains(where: { $0.caseInsensitiveCompare(w) == .orderedSame }) { words.append(w) }
+        }
+        var out: [String] = []
+        func add(_ ws: ArraySlice<String>) {
+            let q = ws.joined(separator: " ")
+            if q.filter(\.isLetter).count >= 6, !out.contains(q) { out.append(q) }
+        }
+        add(words.prefix(8))
+        if words.count >= 3 { add(words.dropLast().prefix(8)) }
+        if words.count >= 5 { add(words.prefix(4)) }
+        if words.count >= 4 { add(words.prefix(3)) }
+        return Array(out.prefix(4))
     }
 }
 
@@ -202,7 +243,15 @@ public actor ShelfAdvisor {
     /// Offline scores straight away, then refined as lookups complete. `onUpdate` gets the full list each time.
     public func advise(_ spines: [SpineResult], maxLookups: Int = 40,
                        onUpdate: @escaping @Sendable ([ShelfFinding]) -> Void) async -> [ShelfFinding] {
-        var findings = spines.filter { $0.matches.isEmpty }.map { s -> ShelfFinding in
+        // The same spine is often read twice, once cut short ("Suppo" and "Supposed For"): keep the longer.
+        let unmatched = spines.filter { $0.matches.isEmpty }
+        let keys = unmatched.map { Norm.key($0.text) }
+        let kept = unmatched.enumerated().filter { i, _ in
+            !keys.enumerated().contains { j, other in
+                j != i && other.count > keys[i].count && keys[i].count >= 4 && other.contains(keys[i])
+            }
+        }.map(\.element)
+        var findings = kept.map { s -> ShelfFinding in
             var f = ShelfFinding(id: s.id, spineText: s.text)
             Recommender.score(&f, profile: profile)
             return f
@@ -212,13 +261,20 @@ public actor ShelfAdvisor {
         let order = findings.indices
             .filter { Text.tokens(findings[$0].spineText, dropStopwords: true).joined().count >= 6 }
             .sorted { findings[$0].score != findings[$1].score ? findings[$0].score > findings[$1].score : $0 < $1 }
+        var calls = 0
         for i in order.prefix(maxLookups) {
             if Task.isCancelled { break }
             findings[i].lookedUp = true
-            if let hits = try? await discogs.searchCandidates(["q": findings[i].spineText, "per_page": "5"]),
-               let hit = hits.first(where: { Recommender.plausible($0, for: findings[i].spineText) }) {
-                findings[i].release = hit
-                findings[i].ownership = index.ownership(of: [hit])
+            // Fallback queries only while there's budget (Discogs allows 60 requests a minute).
+            for q in Recommender.lookupQueries(findings[i].spineText) where calls < maxLookups * 2 {
+                calls += 1
+                guard let hits = try? await discogs.searchCandidates(["q": q, "per_page": "5"]) else { break }
+                if let hit = hits.first(where: { Recommender.plausible($0, for: findings[i].spineText) }) {
+                    findings[i].release = hit
+                    findings[i].ownership = index.ownership(of: [hit])
+                    break
+                }
+                if Task.isCancelled { break }
             }
             Recommender.score(&findings[i], profile: profile)
             onUpdate(findings)

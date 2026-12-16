@@ -123,6 +123,8 @@ public struct LibraryIndex: Sendable {
         let artist: [String]
         let title: [String]
         let catnoKeys: [String]
+        /// Catalogue numbers that are mostly digits ("9362-45901-2" → "9362459012").
+        let catnoDigits: [String]
     }
 
     public init(_ items: [DiscogsItem]) {
@@ -133,7 +135,8 @@ public struct LibraryIndex: Sendable {
             Prepared(item: item,
                      artist: Text.artistTokens(item.artist),
                      title: Text.tokens(item.title, dropStopwords: true),
-                     catnoKeys: item.catnos.map(Norm.key).filter { $0.count >= 4 && Norm.digits($0).count >= 2 })
+                     catnoKeys: item.catnos.map(Norm.key).filter { $0.count >= 4 && Norm.digits($0).count >= 2 },
+                     catnoDigits: item.catnos.map(Norm.digits).filter { $0.count >= 8 })
         }
     }
 
@@ -174,10 +177,19 @@ public struct LibraryIndex: Sendable {
         let spineKey = Norm.key(text)
         guard spine.count >= 1, spineKey.count >= 4 else { return [] }
 
+        // Long digit runs on the spine: catalogue numbers, often with a misread last character
+        // ("936245901Z" for 9362-45901-2).
+        let digitRuns = text.split { !$0.isNumber }.map(String.init).filter { $0.count >= 8 }
+
         var scored: [(DiscogsItem, Double)] = []
         for p in prepared {
             if p.catnoKeys.contains(where: { spineKey.contains($0) }) {
                 scored.append((p.item, 2)); continue
+            }
+            if p.catnoDigits.contains(where: { cat in
+                digitRuns.contains { run in run == cat || (cat.hasPrefix(run) && cat.count - run.count <= 1) }
+            }) {
+                scored.append((p.item, 1.9)); continue
             }
             guard !p.title.isEmpty else { continue }
             let titleHit = Text.coverage(p.title, in: spine)

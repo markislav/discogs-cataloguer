@@ -146,8 +146,25 @@ final class ShelfSession: Identifiable, Hashable {
                 }
             }
     }
+    /// `alreadyHave` split into one entry per album (artist and title), first sighting first.
+    var alreadyHaveAlbums: [(text: String, items: [DiscogsItem], otherPressing: Bool)] {
+        var order: [String] = []
+        var groups: [String: (text: String, items: [DiscogsItem], otherPressing: Bool)] = [:]
+        for h in alreadyHave {
+            for item in h.items {
+                let key = (item.artist + "|" + item.title).lowercased()
+                if groups[key] == nil { order.append(key); groups[key] = (h.text, [], h.otherPressing) }
+                if !groups[key]!.items.contains(item) { groups[key]!.items.append(item) }
+            }
+        }
+        return order.compactMap { groups[$0] }
+    }
+    /// Unidentified reads, minus scraps too short to mean anything ("nkie", "5134712000š").
     var others: [ShelfFinding] {
-        findings.filter { $0.ownership == .notOwned && !$0.isWorthALook }
+        findings.filter { f in
+            f.ownership == .notOwned && !f.isWorthALook
+                && (f.release != nil || f.spineText.filter(\.isLetter).count >= 6)
+        }
     }
 
     func add(_ photo: CapturedPhoto, store: LibraryStore, settings: AppSettings) async {
@@ -311,8 +328,9 @@ struct ShelfCheckView: View {
             }
 
             Section {
-                DisclosureGroup("Already have (\(session.alreadyHave.count))", isExpanded: $showHave) {
-                    ForEach(Array(session.alreadyHave.enumerated()), id: \.offset) { _, h in
+                DisclosureGroup("Already have (\(session.alreadyHaveAlbums.count))", isExpanded: $showHave) {
+                    // One row per album: a spine read can match more than one (two spines read as one line).
+                    ForEach(Array(session.alreadyHaveAlbums.enumerated()), id: \.offset) { _, h in
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(h.items[0].artist) – \(h.items[0].title)").font(.subheadline)
                             OwnershipBadge(style: h.otherPressing ? .ownAlbum : .owned,
@@ -343,7 +361,7 @@ struct ShelfCheckView: View {
     }
 
     @ViewBuilder private var statusView: some View {
-        let have = session.alreadyHave.count
+        let have = session.alreadyHaveAlbums.count
         let readCount = session.spines.count
         switch session.phase {
         case .reading(let p):
