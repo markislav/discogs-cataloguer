@@ -26,12 +26,15 @@ struct CoverBanner: View {
                 TimelineView(.animation(paused: scenePhase != .active)) { context in
                     let t = context.date.timeIntervalSinceReferenceDate
                     let offset = width > 0 ? (t * Self.speed).truncatingRemainder(dividingBy: width) : 0
-                    // Two copies side by side so the loop is seamless.
-                    row(items + items)
-                        .fixedSize()
-                        .offset(x: -offset)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // Two copies side by side so the loop is seamless. In an overlay, so the long
+                    // row never widens the page (it only fills the screen's width).
+                    Color.clear.overlay(alignment: .leading) {
+                        row(items + items)
+                            .fixedSize()
+                            .offset(x: -offset)
+                    }
                 }
+                .frame(maxWidth: .infinity)
                 .frame(height: Self.size)
                 .clipped()
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
@@ -39,7 +42,7 @@ struct CoverBanner: View {
                                      startPoint: .leading, endPoint: .trailing))
             }
             if !caption.isEmpty {
-                Text(caption).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+                Text(caption).font(.caption).foregroundStyle(.secondary).padding(.horizontal)
             }
         }
         .accessibilityElement(children: .ignore)

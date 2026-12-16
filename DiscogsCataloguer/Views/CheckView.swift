@@ -14,11 +14,17 @@ struct CheckView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                let covers = store.library.recentCovers()
+                if !covers.isEmpty {
+                    CoverBanner(items: covers, caption: store.statusLine)
+                        .padding(.top, 8)
+                }
+                Text("Do we have it?")
+                    .font(.largeTitle.bold())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.top, covers.isEmpty ? 8 : 12)
                 VStack(spacing: 16) {
-                    let covers = store.library.recentCovers()
-                    if !covers.isEmpty {
-                        CoverBanner(items: covers, caption: store.statusLine)
-                    }
 
                     Button { showCamera = true } label: {
                         VStack(spacing: 10) {
@@ -56,6 +62,7 @@ struct CheckView: View {
                 .disabled(store.isEmpty)
             }
             .navigationTitle("Do we have it?")
+            .toolbar(.hidden, for: .navigationBar)   // banner sits above our own title
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker { image in shelf = ShelfSession(first: CapturedPhoto(label: "Shelf", image: image)) }
                     .ignoresSafeArea()
