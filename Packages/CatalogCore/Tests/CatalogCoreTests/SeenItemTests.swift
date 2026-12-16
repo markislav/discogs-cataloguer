@@ -123,3 +123,24 @@ final class BarcodePaddingTests: XCTestCase {
         XCTAssertEqual(c.formatLine, "Vinyl, LP")
     }
 }
+
+final class InitialismTests: XCTestCase {
+    func testTatuDoesNotMatchAnotherBestOf() {
+        let tatu = DiscogsItem(kind: .collection, releaseId: 7, masterId: nil, artist: "t.A.T.u.", title: "The Best",
+                               year: 2006, formats: ["CD"], catnos: [], thumb: nil)
+        let index = LibraryIndex([tatu])
+        XCTAssertTrue(index.match(text: "12772 BEST OF GINA JEFFREYS ...SO FAR t u").isEmpty)
+        XCTAssertEqual(index.match(text: "t.A.T.u. The Best").map(\.releaseId), [7])
+        XCTAssertEqual(Text.tokens("t.A.T.u. R.E.M.", dropStopwords: false), ["tatu", "rem"])
+    }
+}
+
+final class VolumeTests: XCTestCase {
+    func testDifferentVolumeIsNotTheSameRelease() {
+        let one = Candidate(id: 1, title: "Genesis - Live / The Way We Walk (Volume One: The Shorts)", country: "UK", year: "1992",
+                            formats: ["CD"], labels: ["Virgin"], catnos: ["GENCD 4"], identifiers: [])
+        XCTAssertFalse(Recommender.plausible(one, for: "GEN CD 5 GENESIS • LIVE/THE WAY WE WALK VOLUME TWO: THE LONGS VIRGIN RECORDS"))
+        XCTAssertTrue(Recommender.plausible(one, for: "GENESIS LIVE THE WAY WE WALK VOLUME ONE THE SHORTS"))
+        XCTAssertFalse(Recommender.plausible(one, seen: SeenItem(artist: "Genesis", title: "Live / The Way We Walk Volume Two: The Longs")))
+    }
+}

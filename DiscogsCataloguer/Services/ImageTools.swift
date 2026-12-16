@@ -46,6 +46,10 @@ enum ImageTools {
     static func seenItems(_ image: UIImage, reader: SeenItems, kind: SeenItems.Kind) async -> (items: [SeenItem]?, error: String?) {
         guard let jpeg = await geminiJPEG(image) else { return (nil, nil) }
         do { return (try await reader.read(jpeg, kind: kind), nil) }
+        catch is CancellationError { return (nil, "Gemini didn't finish reading · tap Read again") }
+        catch let error as URLError where error.code == .cancelled || error.code == .timedOut {
+            return (nil, "Gemini didn't finish reading · tap Read again")
+        }
         catch { return (nil, error.localizedDescription) }
     }
 

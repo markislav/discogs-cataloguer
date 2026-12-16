@@ -78,7 +78,7 @@ public struct ItemFacts: Sendable, Equatable {
 }
 
 /// One Discogs release that might be the item.
-public struct Candidate: Identifiable, Sendable, Equatable {
+public struct Candidate: Identifiable, Sendable, Equatable, Codable {
     public let id: Int
     public var masterId: Int?
     public let title: String               // "Artist - Title"

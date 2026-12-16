@@ -8,6 +8,7 @@ struct CheckView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(CheckHistory.self) private var history
     @Environment(Connectivity.self) private var connectivity
+    @State private var confirmClear = false
     @AppStorage("welcomeDismissed") private var welcomeDismissed = false
     @State private var showCamera = false
     @State private var showScanner = false
@@ -85,7 +86,7 @@ struct CheckView: View {
             .fullScreenCover(isPresented: $showScanner) {
                 BarcodeCheckView(index: store.index, discogs: settings.discogs())
             }
-            .photoSourcePicker(request: $libraryRequest) { open(ShelfSession(first: $0)) }
+            .photoSourcePicker(request: $libraryRequest, onCaptureMany: { open(ShelfSession(photos: $0)) })
             .navigationDestination(item: $shelf) { session in
                 ShelfCheckView(session: session)
             }
@@ -164,7 +165,17 @@ struct CheckView: View {
 
     private var recentChecks: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Recent checks").font(.headline)
+            HStack {
+                Text("Recent checks").font(.headline)
+                Spacer()
+                Button("Clear all") { confirmClear = true }
+                    .font(.subheadline)
+                    .confirmationDialog("Clear all recent checks?", isPresented: $confirmClear, titleVisibility: .visible) {
+                        Button("Clear all", role: .destructive) { withAnimation { history.clear() } }
+                    } message: {
+                        Text("Their photos and results are removed from the phone.")
+                    }
+            }
             ForEach(history.sessions) { session in
                 Button { reopen(session) } label: {
                     HStack(spacing: 12) {
@@ -179,7 +190,8 @@ struct CheckView: View {
                                 Label("Finished checking", systemImage: "sparkles")
                                     .font(.caption.weight(.medium)).foregroundStyle(Theme.accent)
                             } else {
-                                Text(session.createdAt.formatted(.relative(presentation: .named)))
+                                Text(session.createdAt.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+                                     + (session.allPhotos.count > 1 ? " · \(session.allPhotos.count) photos" : ""))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -189,7 +201,11 @@ struct CheckView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { history.remove(session) } }
+                }
             }
+            Text("Touch and hold a check to delete it.").font(.caption2).foregroundStyle(.tertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -262,10 +278,43 @@ final class ShelfSession: Identifiable, Hashable {
         id = UUID(); firstPhoto = first; createdAt = .now; queued = [first]
     }
 
+    /// Several photos of the same shelf, picked together.
+    init(photos: [CapturedPhoto]) {
+        id = UUID(); firstPhoto = photos[0]; createdAt = .now; queued = photos
+        pickedTogether = photos.count > 1
+    }
+    /// Several photos chosen at once: a shelf, never a single item.
+    @ObservationIgnored private var pickedTogether = false
+
+    /// What a finished check found, saved with it so reopening shows the same results without
+    /// reading the photos (or asking Gemini) again.
+    struct Saved: Codable {
+        var spines: [SpineResult]
+        var findings: [ShelfFinding]
+        var readNote: String?
+        /// What Gemini listed in each photo, in photo order (nil = it didn't read that one).
+        var seen: [[SeenItem]?]
+    }
+
+    /// Done, with signal, and not a single spine or item read.
+    var readNothing: Bool { begun && phase == .done && !waitingForSignal && spines.isEmpty && verdict == nil && claudeState == .idle }
+
+    var saved: Saved? {
+        guard begun, phase == .done, !waitingForSignal, !showsSingleItem, !spines.isEmpty else { return nil }
+        return Saved(spines: spines, findings: findings, readNote: readNote, seen: photos.map { seenByPhoto[$0.id] })
+    }
+
     /// A check saved by an earlier run of the app.
-    init(restoring id: UUID, createdAt: Date, photos: [CapturedPhoto], summary: String, waiting: Bool, finishedWhileAway: Bool) {
+    init(restoring id: UUID, createdAt: Date, photos: [CapturedPhoto], summary: String, waiting: Bool, finishedWhileAway: Bool,
+         results: Saved? = nil) {
         self.id = id; self.createdAt = createdAt; firstPhoto = photos[0]; queued = photos
         savedSummary = summary; waitingForSignal = waiting; self.finishedWhileAway = finishedWhileAway
+        if let results, !waiting {
+            self.photos = photos; queued = []; begun = true
+            spines = results.spines; findings = results.findings; readNote = results.readNote
+            for (photo, seen) in zip(photos, results.seen) { if let seen { seenByPhoto[photo.id] = seen } }
+            phase = .done
+        }
     }
 
     /// Every photo, including ones not read yet.
@@ -273,12 +322,29 @@ final class ShelfSession: Identifiable, Hashable {
 
     /// Reads the photos, once (reopening a recent check doesn't read them again).
     func begin(store: LibraryStore, settings: AppSettings, online: Bool) async {
-        guard !begun else { return }
+        guard !begun else { await readTask?.value; return }
         begun = true
         let toRead = queued
         queued = []
-        for photo in toRead { await read(photo, store: store, settings: settings, online: online) }
-        finish(store: store, settings: settings, online: online)
+        // Its own task, so leaving the screen mid-read doesn't cut Gemini off.
+        readTask = Task {
+            for photo in toRead { await read(photo, store: store, settings: settings, online: online) }
+            finish(store: store, settings: settings, online: online)
+        }
+        await readTask?.value
+    }
+    @ObservationIgnored private var readTask: Task<Void, Never>?
+
+    /// Start again from the photos: a fresh read (Gemini included) and fresh lookups.
+    func readAgain(store: LibraryStore, settings: AppSettings, online: Bool) async {
+        guard phase == .done else { return }
+        adviceTask?.cancel()
+        queued = photos; photos = []
+        spines = []; findings = []; lines = []; seenByPhoto = [:]
+        verdict = nil; coverRead = nil; readNote = nil; claudeState = .idle
+        phase = .reading(0)
+        begun = false
+        await begin(store: store, settings: settings, online: online)
     }
 
     func add(_ photo: CapturedPhoto, store: LibraryStore, settings: AppSettings, online: Bool) async {
@@ -340,6 +406,22 @@ final class ShelfSession: Identifiable, Hashable {
                 }
             }
     }
+    /// The format most of this shelf is in, from what Gemini saw (nil when mixed or unknown).
+    var shelfFormat: String? {
+        let formats = photos.flatMap { seenByPhoto[$0.id] ?? [] }.compactMap(\.discogsFormat)
+        guard formats.count >= 3 else { return nil }
+        let top = Dictionary(grouping: formats) { $0 }.max { $0.value.count < $1.value.count }!
+        return Double(top.value.count) / Double(formats.count) >= 0.7 ? top.key : nil
+    }
+
+    /// "On Vinyl, not CD" when every copy she owns is in another format than this shelf.
+    func otherFormatNote(_ items: [DiscogsItem]) -> String? {
+        guard let shelf = shelfFormat else { return nil }
+        let owned = Set(items.map { CrateStats.format(of: $0.formats) })
+        guard !owned.contains(shelf), let first = owned.sorted().first, first != "Other" else { return nil }
+        return "You have it on \(owned.sorted().joined(separator: " and ")), not \(shelf)"
+    }
+
     /// `alreadyHave` split into one entry per album (artist and title), first sighting first.
     var alreadyHaveAlbums: [(text: String, items: [DiscogsItem], otherPressing: Bool)] {
         var order: [String] = []
@@ -373,7 +455,7 @@ final class ShelfSession: Identifiable, Hashable {
         async let geminiRead: (items: [SeenItem]?, error: String?) = gemini == nil
             ? (nil, nil) : ImageTools.seenItems(photo.image, reader: gemini!, kind: .shelf)
         // The first photo may be a single cover: read it as one item alongside the spine reading.
-        let isFirst = photos.count == 1
+        let isFirst = photos.count == 1 && !pickedTogether
         async let cover: ImageTools.CoverRead? = isFirst ? ImageTools.coverRead(photo.image) : nil
         let newLines = await ImageTools.spineLines(photo.image) { value in
             Task { @MainActor in self.phase = .reading(value) }
@@ -550,8 +632,19 @@ struct ShelfCheckView: View {
                 } else if !session.showsSingleItem {
                     statusView
                 }
-                if let note = session.readNote {
-                    Text(note).font(.caption2).foregroundStyle(.tertiary)
+                HStack {
+                    if let note = session.readNote {
+                        Text(note).font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                    if session.phase == .done, !session.waitingForSignal {
+                        Button {
+                            Task { await session.readAgain(store: store, settings: settings, online: connectivity.isOnline) }
+                        } label: {
+                            Label("Read again", systemImage: "arrow.clockwise").font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                    }
                 }
             }
 
@@ -650,6 +743,7 @@ struct ShelfCheckView: View {
                 // One row per album: a spine read can match more than one (two spines read as one line).
                 ForEach(Array(session.alreadyHaveAlbums.enumerated()), id: \.offset) { i, h in
                     OwnedRow(items: h.items, otherPressing: h.otherPressing,
+                             formatNote: session.otherFormatNote(h.items),
                              expanded: expandedOwned.contains(i)) {
                         if expandedOwned.contains(i) { expandedOwned.remove(i) } else { expandedOwned.insert(i) }
                     }
@@ -729,6 +823,7 @@ enum CopiesLine {
 private struct OwnedRow: View {
     let items: [DiscogsItem]
     let otherPressing: Bool
+    var formatNote: String? = nil
     let expanded: Bool
     var onTap: () -> Void
 
@@ -738,8 +833,8 @@ private struct OwnedRow: View {
                 CoverImage(url: items[0].thumb.flatMap(URL.init(string:)), title: items[0].displayTitle, size: 44)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(items[0].displayTitle).font(.subheadline)
-                    OwnershipBadge(style: otherPressing ? .ownAlbum : .owned,
-                                   text: otherPressing ? "Have it, different pressing" : "In collection")
+                    OwnershipBadge(style: otherPressing || formatNote != nil ? .ownAlbum : .owned,
+                                   text: formatNote ?? (otherPressing ? "Have it, different pressing" : "In collection"))
                     Text(CopiesLine.text(items)).jCard()
                     if expanded && items.count > 1 {
                         ForEach(items, id: \.id) { Text("• " + $0.shortDescription).font(.caption2).foregroundStyle(.secondary) }

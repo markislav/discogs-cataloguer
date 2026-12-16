@@ -144,7 +144,7 @@ public struct GeminiPhotoReader: PhotoReading {
 }
 
 /// One item Gemini saw in a photo of a shelf, a stack or a haul.
-public struct SeenItem: Sendable, Equatable {
+public struct SeenItem: Sendable, Equatable, Codable {
     public var artist: String
     public var title: String
     public var catno: String

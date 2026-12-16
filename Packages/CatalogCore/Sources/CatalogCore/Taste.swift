@@ -121,7 +121,7 @@ public struct TasteProfile: Sendable {
 }
 
 /// Why an unknown spine on the shelf might interest her.
-public struct ShelfFinding: Identifiable, Sendable, Equatable {
+public struct ShelfFinding: Identifiable, Sendable, Equatable, Codable {
     public let id: Int                  // SpineResult.id
     public let spineText: String
     /// The Discogs release the spine text most likely refers to, if a lookup found one.
@@ -184,7 +184,27 @@ public enum Recommender {
     /// The artist must be on the spine, and so must the album: an artist-only read ("ALICE COOPER")
     /// mustn't be taken as whichever Alice Cooper album Discogs lists first. Spines are often read
     /// cut short ("Supposed For"), so one distinctive title word is enough.
+    /// "Volume Two", "Vol. 2", "Vol II" → 2. Part of the title that tells two releases apart.
+    static func volume(in text: String) -> Int? {
+        let words = Text.tokens(text, dropStopwords: false)
+        let names = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+                     "i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6]
+        for (i, w) in words.enumerated() where (w == "vol" || w == "volume" || w == "part" || w == "pt") && i + 1 < words.count {
+            let next = words[i + 1]
+            if let n = Int(next) { return n }
+            if let n = names[next] { return n }
+        }
+        return nil
+    }
+
+    /// Both say which volume, and they differ: a different release.
+    static func sameVolume(_ a: String, _ b: String) -> Bool {
+        guard let x = volume(in: a), let y = volume(in: b) else { return true }
+        return x == y
+    }
+
     public static func plausible(_ c: Candidate, for spineText: String) -> Bool {
+        guard sameVolume(c.title, spineText) else { return false }
         let spine = Text.tokens(spineText, dropStopwords: false)
         let parts = c.title.components(separatedBy: " - ")
         let artistPart = parts.count > 1 ? parts[0] : ""
@@ -212,6 +232,7 @@ public enum Recommender {
     /// A Discogs result for an item whose artist and title Gemini read: most of the title's words,
     /// and the artist's when given, must be in the result (works for any script).
     public static func plausible(_ c: Candidate, seen: SeenItem) -> Bool {
+        guard sameVolume(c.title, seen.title) else { return false }
         let parts = c.title.components(separatedBy: " - ")
         let resultArtist = Text.tokens(parts.count > 1 ? parts[0] : "", dropStopwords: false)
         let resultTitle = Text.tokens(parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : c.title, dropStopwords: false)

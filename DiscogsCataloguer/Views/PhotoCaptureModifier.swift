@@ -5,6 +5,8 @@ import PhotosUI
 struct PhotoSourcePicker: ViewModifier {
     @Binding var request: String?            // label of the shot being captured; nil = idle
     var onCapture: (CapturedPhoto) -> Void
+    /// When set, photos picked together from the library arrive in one call (one shelf check).
+    var onCaptureMany: (([CapturedPhoto]) -> Void)? = nil
 
     @State private var showCamera = false
     @State private var showLibrary = false
@@ -31,11 +33,14 @@ struct PhotoSourcePicker: ViewModifier {
                 let label = pendingLabel
                 libraryItems = []
                 Task {
+                    var picked: [CapturedPhoto] = []
                     for item in items {
                         if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                            onCapture(CapturedPhoto(label: label, image: image))
+                            picked.append(CapturedPhoto(label: label, image: image))
                         }
                     }
+                    guard !picked.isEmpty else { return }
+                    if let onCaptureMany { onCaptureMany(picked) } else { picked.forEach(onCapture) }
                 }
             }
     }
@@ -44,6 +49,11 @@ struct PhotoSourcePicker: ViewModifier {
 extension View {
     func photoSourcePicker(request: Binding<String?>, onCapture: @escaping (CapturedPhoto) -> Void) -> some View {
         modifier(PhotoSourcePicker(request: request, onCapture: onCapture))
+    }
+
+    /// Several library photos at once come back together.
+    func photoSourcePicker(request: Binding<String?>, onCaptureMany: @escaping ([CapturedPhoto]) -> Void) -> some View {
+        modifier(PhotoSourcePicker(request: request, onCapture: { onCaptureMany([$0]) }, onCaptureMany: onCaptureMany))
     }
 }
 

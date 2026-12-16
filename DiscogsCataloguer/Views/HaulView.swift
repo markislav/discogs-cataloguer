@@ -76,8 +76,15 @@ final class HaulSession: Identifiable, Hashable {
                 input = await ImageTools.photoInputs([CapturedPhoto(label: "Front cover", image: rows[i].crop)]).first
             }
             do {
-                let (status, cost) = try await HaulIdentifier.identify(region, discogs: discogs, readers: useReaders, photo: input,
+                var (status, cost) = try await HaulIdentifier.identify(region, discogs: discogs, readers: useReaders, photo: input,
                                                                      seen: rows[i].seen)
+                // Read from the whole photo but not found: one more look, at just this item close up.
+                if case .notFound = status, useReaders.isEmpty, !readers.isEmpty, region.barcodes.isEmpty,
+                   let closeUp = await ImageTools.photoInputs([CapturedPhoto(label: "Front cover", image: rows[i].crop)]).first {
+                    let (again, more) = try await HaulIdentifier.identify(region, discogs: discogs, readers: readers, photo: closeUp)
+                    cost += more
+                    if case .notFound = again {} else { status = again }
+                }
                 aiCost += cost
                 set(status, at: i, store: store)
             } catch {
@@ -341,7 +348,8 @@ private struct HaulRowView: View {
     }
 
     private var firstLine: String {
-        row.region.text.split(separator: "\n").first.map(String.init) ?? (row.region.barcodes.first ?? "Item")
+        row.seen.map(\.display).flatMap { $0.isEmpty ? nil : $0 }
+            ?? row.region.text.split(separator: "\n").first.map(String.init) ?? (row.region.barcodes.first ?? "Item")
     }
 
     @ViewBuilder private var statusBadge: some View {

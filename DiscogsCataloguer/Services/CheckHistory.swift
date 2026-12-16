@@ -60,6 +60,16 @@ final class CheckHistory {
         save(session)
     }
 
+    func remove(_ session: ShelfSession) {
+        sessions.removeAll { $0 === session }
+        try? FileManager.default.removeItem(at: folder(for: session.id))
+    }
+
+    func clear() {
+        for session in sessions { try? FileManager.default.removeItem(at: folder(for: session.id)) }
+        sessions = []
+    }
+
     /// Finish any checks that were waiting for signal, one at a time (Discogs allows 60 requests a minute).
     func resumeWaiting(store: LibraryStore, settings: AppSettings) async {
         guard !resuming, settings.isConfigured, !store.isEmpty else { return }
@@ -79,6 +89,11 @@ final class CheckHistory {
     private func folder(for id: UUID) -> URL { folder.appendingPathComponent(id.uuidString, isDirectory: true) }
 
     private func save(_ session: ShelfSession) {
+        // A finished check that read nothing isn't worth keeping in the list.
+        if session.readNothing {
+            remove(session)
+            return
+        }
         let dir = folder(for: session.id)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let photos = session.allPhotos
@@ -93,6 +108,12 @@ final class CheckHistory {
                         photoCount: photos.count)
         if let data = try? JSONEncoder().encode(meta) {
             try? data.write(to: dir.appendingPathComponent("meta.json"), options: .atomic)
+        }
+        let results = dir.appendingPathComponent("results.json")
+        if let saved = session.saved, let data = try? JSONEncoder().encode(saved) {
+            try? data.write(to: results, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: results)
         }
     }
 
@@ -109,8 +130,10 @@ final class CheckHistory {
                 UIImage(contentsOfFile: dir.appendingPathComponent("\(i).jpg").path).map { CapturedPhoto(label: "Shelf", image: $0) }
             }
             guard !photos.isEmpty else { try? FileManager.default.removeItem(at: dir); continue }
+            let results = (try? Data(contentsOf: dir.appendingPathComponent("results.json")))
+                .flatMap { try? JSONDecoder().decode(ShelfSession.Saved.self, from: $0) }
             let session = ShelfSession(restoring: meta.id, createdAt: meta.createdAt, photos: photos, summary: meta.summary,
-                                       waiting: meta.waiting, finishedWhileAway: meta.finishedWhileAway)
+                                       waiting: meta.waiting, finishedWhileAway: meta.finishedWhileAway, results: results)
             watch(session)
             restored.append(session)
         }

@@ -82,7 +82,7 @@ public struct Library: Codable, Sendable {
 }
 
 /// What the owner already has, for one release found by barcode.
-public enum Ownership: Sendable, Equatable {
+public enum Ownership: Sendable, Equatable, Codable {
     /// This exact release is in the collection.
     case ownExact([DiscogsItem])
     /// Same album (Discogs master), different release: owned copies listed.
@@ -93,7 +93,7 @@ public enum Ownership: Sendable, Equatable {
 }
 
 /// A line of text on a spine and what it matched in the library.
-public struct SpineResult: Sendable, Identifiable, Equatable {
+public struct SpineResult: Sendable, Identifiable, Equatable, Codable {
     public let id: Int
     public let text: String
     public let matches: [DiscogsItem]       // best first; empty = no match
@@ -356,7 +356,7 @@ enum Text {
                                        "years", "unplugged", "concert", "in", "at", "from", "to", "for", "my", "your"]
 
     static func tokens(_ s: String, dropStopwords: Bool) -> [String] {
-        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        let folded = collapseInitialisms(s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil))
             .replacingOccurrences(of: "&", with: " and ")
         let raw = folded.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !$0.isEmpty }
         guard dropStopwords else { return raw }
@@ -364,11 +364,27 @@ enum Text {
         return kept.isEmpty ? raw : kept
     }
 
-    /// Discogs disambiguates names with " (2)"; "Various" can't be matched on a spine.
+    /// "t.A.T.u." and "R.E.M." as one word ("tatu", "rem"), not a scatter of single letters that
+    /// turn up in any garbled spine text.
+    static func collapseInitialisms(_ s: String) -> String {
+        s.split(separator: " ", omittingEmptySubsequences: false).map { word -> String in
+            let parts = word.split(separator: ".", omittingEmptySubsequences: true)
+            guard word.contains("."), parts.count >= 2, parts.allSatisfy({ $0.count == 1 && $0.first!.isLetter }) else {
+                return String(word)
+            }
+            return parts.joined()
+        }
+        .joined(separator: " ")
+    }
+
+    /// Discogs disambiguates names with " (2)"; "Various" can't be matched on a spine. Single
+    /// letters prove nothing, so they're left out unless that's all there is.
     static func artistTokens(_ artist: String) -> [String] {
         let cleaned = artist.replacingOccurrences(of: #"\s*\(\d+\)"#, with: "", options: .regularExpression)
         let t = tokens(cleaned, dropStopwords: true)
-        return t == ["various"] ? [] : t
+        let meaningful = t.filter { $0.count >= 2 || $0.contains { !$0.isASCII } }
+        if t == ["various"] { return [] }
+        return meaningful.isEmpty ? t : meaningful
     }
 
     /// Fraction of `needles` found in `haystack`, allowing one OCR error in longer words.

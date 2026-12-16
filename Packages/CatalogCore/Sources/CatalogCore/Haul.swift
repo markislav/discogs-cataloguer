@@ -1,7 +1,7 @@
 import Foundation
 
 /// A box in normalised photo coordinates (0…1, origin bottom-left as Vision gives them).
-public struct Box: Sendable, Equatable {
+public struct Box: Sendable, Equatable, Codable {
     public var x, y, width, height: Double
     public init(x: Double, y: Double, width: Double, height: Double) {
         self.x = x; self.y = y; self.width = width; self.height = height

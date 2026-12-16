@@ -94,7 +94,7 @@ struct StereoView: View {
             nowPlayingLedge.offset(x: 22, y: 156)
             cdShelf(cds.first).offset(x: 152, y: 160)
             wallCDPlayer.offset(x: 148, y: 222)
-            NeonCat().frame(width: 104, height: 136).offset(x: 236, y: 166)
+            NeonCat().frame(width: 96, height: 126).offset(x: 244, y: 140)
 
             sideboard.offset(x: 0, y: 320)
             crate(sleeves: 3).offset(x: 180, y: 262)
@@ -111,34 +111,45 @@ struct StereoView: View {
             Rectangle().fill(Color(hex: 0x1C1A1E))
             Rectangle().fill(Color(hex: 0xF4EEE3)).padding(4)
             Canvas { ctx, _ in
-                // Crossed legs: a wide, flat shape with a foot poking out each side.
-                var legs = Path()
-                legs.move(to: CGPoint(x: 9, y: 80))
-                legs.addQuadCurve(to: CGPoint(x: 35, y: 68), control: CGPoint(x: 14, y: 68))
-                legs.addQuadCurve(to: CGPoint(x: 61, y: 80), control: CGPoint(x: 56, y: 68))
-                legs.addQuadCurve(to: CGPoint(x: 35, y: 84), control: CGPoint(x: 50, y: 86))
-                legs.addQuadCurve(to: CGPoint(x: 9, y: 80), control: CGPoint(x: 20, y: 86))
-                ctx.fill(legs, with: .color(ink))
-                var feet = Path()
-                feet.move(to: CGPoint(x: 9, y: 80)); feet.addLine(to: CGPoint(x: 5, y: 82))
-                feet.move(to: CGPoint(x: 61, y: 80)); feet.addLine(to: CGPoint(x: 65, y: 82))
-                ctx.stroke(feet, with: .color(ink), lineWidth: 1)
-                // Black T-shirt: shoulders, sleeves, narrowing to the waist.
+                let skin = Color(hex: 0xF4EEE3)
+                // Hair showing either side of the record.
+                ctx.fill(Path(ellipseIn: CGRect(x: 24, y: 24, width: 22, height: 20)), with: .color(ink))
+                // Neck and sloping shoulders in a black tee, with a gap before the trousers.
+                ctx.fill(Path(CGRect(x: 33, y: 40, width: 4, height: 4)), with: .color(ink.opacity(0.35)))
                 var shirt = Path()
-                shirt.move(to: CGPoint(x: 31, y: 41)); shirt.addLine(to: CGPoint(x: 39, y: 41))
-                shirt.addLine(to: CGPoint(x: 47, y: 44)); shirt.addLine(to: CGPoint(x: 49, y: 50))
-                shirt.addLine(to: CGPoint(x: 44, y: 51)); shirt.addLine(to: CGPoint(x: 43, y: 70))
-                shirt.addLine(to: CGPoint(x: 27, y: 70)); shirt.addLine(to: CGPoint(x: 26, y: 51))
-                shirt.addLine(to: CGPoint(x: 21, y: 50)); shirt.addLine(to: CGPoint(x: 23, y: 44))
+                shirt.move(to: CGPoint(x: 31, y: 43))
+                shirt.addQuadCurve(to: CGPoint(x: 21, y: 49), control: CGPoint(x: 24, y: 43))
+                shirt.addLine(to: CGPoint(x: 24, y: 53)); shirt.addLine(to: CGPoint(x: 27, y: 52))
+                shirt.addLine(to: CGPoint(x: 28, y: 66)); shirt.addLine(to: CGPoint(x: 42, y: 66))
+                shirt.addLine(to: CGPoint(x: 43, y: 52)); shirt.addLine(to: CGPoint(x: 46, y: 53))
+                shirt.addLine(to: CGPoint(x: 49, y: 49))
+                shirt.addQuadCurve(to: CGPoint(x: 39, y: 43), control: CGPoint(x: 46, y: 43))
                 shirt.closeSubpath()
                 ctx.fill(shirt, with: .color(ink))
-                // Neck under the record.
-                ctx.fill(Path(CGRect(x: 33, y: 38, width: 4, height: 4)), with: .color(ink.opacity(0.25)))
-                // Bare arms, outlined: from the sleeves, elbows out, hands at the record's edges.
-                var arms = Path()
-                arms.move(to: CGPoint(x: 22, y: 49)); arms.addLine(to: CGPoint(x: 13, y: 33)); arms.addLine(to: CGPoint(x: 22, y: 26))
-                arms.move(to: CGPoint(x: 48, y: 49)); arms.addLine(to: CGPoint(x: 57, y: 33)); arms.addLine(to: CGPoint(x: 48, y: 26))
-                ctx.stroke(arms, with: .color(ink), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+                // Crossed legs in black trousers: two knees out wide, shins crossing in front, bare feet.
+                var legs = Path()
+                legs.move(to: CGPoint(x: 28, y: 68)); legs.addLine(to: CGPoint(x: 42, y: 68))
+                legs.addQuadCurve(to: CGPoint(x: 62, y: 78), control: CGPoint(x: 58, y: 68))
+                legs.addQuadCurve(to: CGPoint(x: 35, y: 84), control: CGPoint(x: 52, y: 86))
+                legs.addQuadCurve(to: CGPoint(x: 8, y: 78), control: CGPoint(x: 18, y: 86))
+                legs.addQuadCurve(to: CGPoint(x: 28, y: 68), control: CGPoint(x: 12, y: 68))
+                ctx.fill(legs, with: .color(ink))
+                var shins = Path()
+                shins.move(to: CGPoint(x: 14, y: 78)); shins.addQuadCurve(to: CGPoint(x: 50, y: 80), control: CGPoint(x: 32, y: 74))
+                ctx.stroke(shins, with: .color(skin.opacity(0.5)), lineWidth: 0.6)
+                for foot in [CGRect(x: 3, y: 77, width: 7, height: 3.5), CGRect(x: 60, y: 77, width: 7, height: 3.5)] {
+                    ctx.fill(Path(ellipseIn: foot), with: .color(skin))
+                    ctx.stroke(Path(ellipseIn: foot), with: .color(ink), lineWidth: 0.6)
+                }
+                // Bare arms: upper arm out to the side, forearm up, hand on the record's edge.
+                for side in [-1.0, 1.0] {
+                    var arm = Path()
+                    arm.move(to: CGPoint(x: 35 + side * 12, y: 51))
+                    arm.addLine(to: CGPoint(x: 35 + side * 21, y: 40))
+                    arm.addLine(to: CGPoint(x: 35 + side * 13, y: 28))
+                    ctx.stroke(arm, with: .color(ink), style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round))
+                    ctx.stroke(arm, with: .color(skin), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                }
                 // The record, with a few rays.
                 ctx.fill(Path(ellipseIn: CGRect(x: 23, y: 17, width: 24, height: 24)), with: .color(Color(hex: 0xE5583F)))
                 ctx.stroke(Path(ellipseIn: CGRect(x: 28, y: 22, width: 14, height: 14)), with: .color(ink.opacity(0.35)), lineWidth: 0.6)
@@ -523,11 +534,16 @@ private struct NeonCat: View {
                 cups.addRoundedRect(in: CGRect(origin: pt(72, 30), size: CGSize(width: 10 * s, height: 16 * s)), cornerSize: CGSize(width: 4 * s, height: 4 * s))
                 neon(cups, Color(hex: 0xFFD23F))
 
-                // Body and paws.
+                // Body: shoulders and sides in pink, arms reaching down to the decks.
                 var body = Path()
-                body.addRoundedRect(in: CGRect(origin: pt(32, 58), size: CGSize(width: 34 * s, height: 30 * s)), cornerSize: CGSize(width: 10 * s, height: 10 * s))
+                body.move(to: pt(36, 60)); body.addQuadCurve(to: pt(30, 88), control: pt(31, 70))
+                body.move(to: pt(62, 60)); body.addQuadCurve(to: pt(68, 88), control: pt(67, 70))
+                body.move(to: pt(40, 64)); body.addLine(to: pt(49, 72)); body.addLine(to: pt(58, 64))
                 neon(body, Color(hex: 0xFF4FA3))
-
+                var arms = Path()
+                arms.move(to: pt(34, 70)); arms.addQuadCurve(to: pt(22, 96), control: pt(22, 78))
+                arms.move(to: pt(64, 70)); arms.addQuadCurve(to: pt(70, 96), control: pt(74, 80))
+                neon(arms, Color(hex: 0xFF4FA3), width: 2.4)
                 // Decks with a pink record.
                 var deck = Path()
                 deck.addRoundedRect(in: CGRect(origin: pt(10, 90), size: CGSize(width: 78 * s, height: 24 * s)), cornerSize: CGSize(width: 6 * s, height: 6 * s))
@@ -536,8 +552,8 @@ private struct NeonCat: View {
                 record.addEllipse(in: CGRect(origin: pt(54, 94), size: CGSize(width: 18 * s, height: 16 * s)))
                 neon(record, Color(hex: 0xFF4FA3), width: 2)
                 var paws = Path()
-                paws.move(to: pt(34, 84)); paws.addLine(to: pt(30, 96))
-                paws.move(to: pt(64, 84)); paws.addLine(to: pt(62, 96))
+                paws.addEllipse(in: CGRect(origin: pt(17, 93), size: CGSize(width: 9 * s, height: 6 * s)))
+                paws.addEllipse(in: CGRect(origin: pt(66, 93), size: CGSize(width: 9 * s, height: 6 * s)))
                 neon(paws, .white, width: 2)
             }
         }
