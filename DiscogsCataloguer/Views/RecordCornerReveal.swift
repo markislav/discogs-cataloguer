@@ -45,9 +45,12 @@ private struct HiddenRecordCorner: ViewModifier {
     }
 
     private var hint: some View {
-        PeekingRecord(rise: min(1, max(0, (pull - quiet) / (reach - quiet))), holding: holding, holdTime: holdTime)
+        let past: CGFloat = pull - quiet
+        let rise: CGFloat = min(1, max(0, past / (reach - quiet)))
+        let shown: Double = Double(min(1, max(0, past / 40)))
+        return PeekingRecord(rise: rise, holding: holding, holdTime: holdTime)
             .padding(.bottom, 10)
-            .opacity(min(1, max(0, (pull - quiet) / 40)))
+            .opacity(shown)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
