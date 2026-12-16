@@ -184,16 +184,22 @@ struct CrateStatsView: View {
 
             AppAddedSection()
 
-            // The Easter egg: scroll all the way down and the record corner is waiting.
-            Section {
-                StereoView(items: items) { openRelease = ReleaseRef(releaseId: $0.releaseId) }
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
-                    .listRowBackground(Color.clear)
-            } header: {
-                Text("You found the record corner")
+            // The Easter egg. On iOS 18 it's hidden: pull past the bottom and hold.
+            // Older systems can't read the over-scroll, so they keep the plain section.
+            if #available(iOS 18, *) {
+                // Revealed by .hiddenRecordCorner below.
+            } else {
+                Section {
+                    StereoView(items: items) { openRelease = ReleaseRef(releaseId: $0.releaseId) }
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                        .listRowBackground(Color.clear)
+                } header: {
+                    Text("You found the record corner")
+                }
             }
         }
         .crateBackground()
+        .hiddenRecordCorner(items: items)
         .navigationTitle("My crate")
         .toolbar {
             if let shareImage {
