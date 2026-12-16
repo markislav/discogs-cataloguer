@@ -35,7 +35,10 @@ struct IdentifyView: View {
             .padding()
 
         case .needDetails:
-            DetailsForm(intro: "Couldn't find this from the photos. Type what's printed on the sleeve or spine.") { a, t, c in
+            DetailsForm(intro: model.coverGuess.artist.isEmpty
+                        ? "Couldn't find this from the photos. Type what's printed on the sleeve or spine."
+                        : "Couldn't find this on Discogs. Check what the phone read, fix anything wrong, and search again.",
+                        initial: model.coverGuess) { a, t, c in
                 model.submitDetails(artist: a, title: t, catno: c)
             }
 
@@ -204,10 +207,12 @@ struct QuestionCard: View {
 
 struct DetailsForm: View {
     let intro: String
+    var initial: (artist: String, title: String, catno: String) = ("", "", "")
     var onSubmit: (String, String, String) -> Void
     @State private var artist = ""
     @State private var title = ""
     @State private var catno = ""
+    @State private var prefilled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -224,6 +229,11 @@ struct DetailsForm: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(title.isEmpty && catno.isEmpty && artist.isEmpty)
+        }
+        .onAppear {
+            guard !prefilled else { return }
+            prefilled = true
+            artist = initial.artist; title = initial.title; catno = initial.catno
         }
     }
 }

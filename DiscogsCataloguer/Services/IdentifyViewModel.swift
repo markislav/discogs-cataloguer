@@ -20,6 +20,8 @@ final class IdentifyViewModel: Identifiable, Hashable {
     /// Release chosen for adding, with full details loaded.
     var selected: ReleaseSummary?
     private(set) var ownedCopies = 0
+    /// What the phone read on the cover, to pre-fill the "type what's printed" form.
+    private(set) var coverGuess = (artist: "", title: "", catno: "")
 
     let settings: AppSettings
     let discogs: DiscogsClient
@@ -42,7 +44,11 @@ final class IdentifyViewModel: Identifiable, Hashable {
     func start(photos: [CapturedPhoto], format: MediaFormat) {
         run("Reading barcodes and text…") {
             let evidence = await ImageTools.onDeviceEvidence(photos, format: format)
-            await MainActor.run { self.stage = .working("Searching Discogs…") }
+            let guess = CoverText.formGuess(evidence.ocrText)
+            await MainActor.run {
+                self.coverGuess = guess
+                self.stage = .working("Searching Discogs…")
+            }
             let inputs = await ImageTools.photoInputs(photos)
             return try await self.identifier.start(onDevice: evidence, photos: inputs)
         }

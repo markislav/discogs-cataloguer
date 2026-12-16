@@ -28,7 +28,10 @@ enum ImageTools {
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false      // catalogue numbers aren't words
         try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        // Biggest text first: on a cover that's usually the artist and title.
+        return (request.results ?? [])
+            .sorted { $0.boundingBox.height > $1.boundingBox.height }
+            .compactMap { $0.topCandidates(1).first?.string }
     }
 
     /// Text with positions, read in three orientations (upright, and spines reading up or down).

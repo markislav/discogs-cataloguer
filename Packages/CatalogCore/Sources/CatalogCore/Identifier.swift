@@ -142,6 +142,26 @@ public actor Identifier {
             found = try await discogs.searchCandidates(q)
             if !found.isEmpty { break }
         }
+
+        // Nothing structured to go on (e.g. just a front cover): search on the cover's own
+        // text. Guesses can hit unrelated releases, so keep only results the cover backs up.
+        if found.isEmpty, e.title == nil, e.artist == nil, !e.ocrText.isEmpty {
+            var guesses: [[String: String]] = CoverText.catnoGuesses(e.ocrText)
+                .filter { g in !e.catnos.contains(g) }.map { ["catno": $0] }
+            for text in CoverText.queries(e.ocrText) {
+                var q = ["q": text]
+                if let fmt { q["format"] = fmt }
+                guesses.append(q)
+            }
+            for q in guesses where !seen.contains(q) {
+                seen.insert(q)
+                let hits = try await discogs.searchCandidates(q).filter { c in
+                    CoverText.overlap(c, ocr: e.ocrText) >= 0.75
+                        || c.catnos.contains { Norm.key($0).count >= 4 && Norm.key(e.ocrText).contains(Norm.key($0)) }
+                }
+                if !hits.isEmpty { found = hits; break }
+            }
+        }
         if !found.isEmpty {
             // Keep identifiers we already fetched for releases seen before.
             for c in found {

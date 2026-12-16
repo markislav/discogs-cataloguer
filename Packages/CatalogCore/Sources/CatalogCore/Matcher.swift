@@ -63,6 +63,11 @@ public enum Matcher {
 
             // Title/artist sanity (text searches can return unrelated releases).
             if let t = e.title, Norm.key(t).count >= 3, Norm.key(c.title).contains(Norm.key(t)) { score += 5 }
+            else if e.title == nil, !e.ocrText.isEmpty {
+                let overlap = CoverText.overlap(c, ocr: e.ocrText)
+                if overlap >= 0.99 { score += 20; why.append("Artist and title on the cover") }
+                else if overlap >= 0.75 { score += 10 }
+            }
 
             // Owner's answers.
             for k in e.constraints {
