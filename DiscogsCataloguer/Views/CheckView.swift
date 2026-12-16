@@ -514,15 +514,22 @@ struct ShelfCheckView: View {
     @State private var showOthers = false
     @State private var expandedOwned = Set<Int>()
     @State private var fixing: SpineFix?
+    @State private var viewing: PhotoViewerRequest?
 
     var body: some View {
         List {
             Section {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
-                        ForEach(session.photos) { p in
-                            Image(uiImage: p.image).resizable().scaledToFill()
-                                .frame(width: 120, height: 90).clipShape(RoundedRectangle(cornerRadius: 8))
+                        ForEach(Array(session.photos.enumerated()), id: \.element.id) { i, p in
+                            Button {
+                                viewing = PhotoViewerRequest(images: session.photos.map(\.image), start: i)
+                            } label: {
+                                Image(uiImage: p.image).resizable().scaledToFill()
+                                    .frame(width: 120, height: 90).clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Open photo \(i + 1)")
                         }
                         Button { showCamera = true } label: {
                             VStack { Image(systemName: "plus.viewfinder").font(.title2); Text("More of\nthis shelf").font(.caption2) }
@@ -588,6 +595,7 @@ struct ShelfCheckView: View {
             .ignoresSafeArea()
         }
         .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
+        .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
         .task { await session.begin(store: store, settings: settings, online: connectivity.isOnline) }
         .onAppear { session.markSeen() }
         .onChange(of: session.finishedWhileAway) { _, finished in if finished { session.markSeen() } }

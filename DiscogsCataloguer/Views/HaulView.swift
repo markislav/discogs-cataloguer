@@ -158,13 +158,18 @@ struct HaulView: View {
     @State private var folderId = 1
     @State private var choosing: HaulSession.Row?
     @State private var identifying: IdentifyViewModel?
+    @State private var viewing: PhotoViewerRequest?
 
     var body: some View {
         List {
             Section {
-                Image(uiImage: session.photo.image).resizable().scaledToFit()
-                    .frame(maxHeight: 220).frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                Button { viewing = PhotoViewerRequest(images: [session.photo.image], start: 0) } label: {
+                    Image(uiImage: session.photo.image).resizable().scaledToFit()
+                        .frame(maxHeight: 220).frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open the photo")
                 statusLine
             }
 
@@ -195,6 +200,7 @@ struct HaulView: View {
         }
         .crateBackground()
         .navigationTitle("Your haul")
+        .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { addBar }
         .sheet(item: $choosing) { row in
