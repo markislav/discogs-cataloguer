@@ -39,6 +39,8 @@ public struct CrateStats: Sendable, Equatable {
     /// What a tapped stats row stands for.
     public enum Filter: Sendable, Hashable {
         case artist(String), style(String), label(String), decade(Int), format(String)
+        /// Added in this month ("2026-05").
+        case added(String)
     }
 
     /// Owned releases (each once) that a stats row counts.
@@ -52,6 +54,7 @@ public struct CrateStats: Sendable, Equatable {
             case .label(let name): return item.labels.first.map(DisplayName.clean) == name
             case .decade(let d): return (item.year ?? 0) / 10 * 10 == d && (item.year ?? 0) > 1800
             case .format(let f): return format(of: item.formats) == f
+            case .added(let month): return item.added?.hasPrefix(month) == true
             }
         }
         return picked.sorted { a, b in
@@ -130,7 +133,7 @@ public struct CrateStats: Sendable, Equatable {
         return "Other"
     }
 
-    static func ranked(_ names: [String]) -> [Count] {
+    public static func ranked(_ names: [String]) -> [Count] {
         var counts: [String: Int] = [:]
         var order: [String] = []
         for n in names where !n.isEmpty {

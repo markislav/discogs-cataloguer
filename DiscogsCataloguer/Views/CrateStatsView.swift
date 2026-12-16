@@ -39,6 +39,13 @@ struct CrateStatsView: View {
     @State private var openRelease: ReleaseRef?
     @State private var value: CollectionValue?
     @State private var shareImage: Image?
+    @State private var drill: Drill?
+
+    struct Drill: Hashable, Identifiable {
+        let title: String
+        let filter: CrateStats.Filter
+        var id: Self { self }
+    }
 
     private var items: [DiscogsItem] { store.library.items }
     private var wants: [DiscogsItem] {
@@ -128,23 +135,14 @@ struct CrateStatsView: View {
                     Chart(stats.decades) { d in
                         BarMark(x: .value("Decade", d.name), y: .value("Records", d.count))
                             .foregroundStyle(Theme.accent.gradient)
+                            .annotation(position: .top) {
+                                Text("\(d.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            }
                     }
                     .chartYAxis(.hidden)
-                    .frame(height: 160)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(stats.decades) { d in
-                                NavigationLink {
-                                    RecordListView(title: d.name,
-                                                   items: CrateStats.items(items, matching: .decade(Int(d.name.dropLast()) ?? 0)))
-                                } label: {
-                                    Text("\(d.name) · \(d.count)").font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 10).padding(.vertical, 6)
-                                        .background(Theme.accent.opacity(0.15), in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                    .frame(height: 170)
+                    .tapToOpen { (name: String) in
+                        drill = Drill(title: name, filter: .decade(Int(name.dropLast()) ?? 0))
                     }
                     if let oldest = stats.oldest, let year = oldest.year {
                         Button { openRelease = ReleaseRef(releaseId: oldest.releaseId) } label: {
@@ -154,6 +152,8 @@ struct CrateStatsView: View {
                     }
                 } header: {
                     Text("By decade")
+                } footer: {
+                    Text("Tap a bar to see those records.")
                 }
             }
 
@@ -164,6 +164,11 @@ struct CrateStatsView: View {
                             .foregroundStyle(Theme.otherPressing.gradient)
                     }
                     .frame(height: 150)
+                    .tapToOpen { (label: String) in
+                        if let month = stats.addedByMonth.last(where: { monthLabel($0.name) == label }), month.count > 0 {
+                            drill = Drill(title: "Added in \(label)", filter: .added(month.name))
+                        }
+                    }
                 } header: {
                     Text("Added in the last year")
                 }
@@ -175,22 +180,32 @@ struct CrateStatsView: View {
 
             if !stats.duplicates.isEmpty {
                 Section {
-                    ForEach(stats.duplicates.prefix(30)) { d in
-                        Button { openRelease = ReleaseRef(releaseId: d.item.releaseId) } label: {
-                            HStack(spacing: 12) {
-                                CoverImage(url: d.item.thumb.flatMap(URL.init(string:)), title: d.item.displayTitle, size: 44)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(DisplayName.clean(d.item.title)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    Text(DisplayName.clean(d.item.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(stats.duplicates) { d in
+                                Button { openRelease = ReleaseRef(releaseId: d.item.releaseId) } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        CoverImage(url: d.item.thumb.flatMap(URL.init(string:)), title: d.item.displayTitle, size: 96)
+                                            .overlay(alignment: .topTrailing) {
+                                                Text("×\(d.copies)").font(.caption.weight(.heavy))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .background(Theme.accent, in: Capsule())
+                                                    .padding(4)
+                                            }
+                                        Text(DisplayName.clean(d.item.title)).font(.caption.weight(.semibold)).lineLimit(1)
+                                        Text(DisplayName.clean(d.item.artist)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    .frame(width: 96, alignment: .leading)
                                 }
-                                Spacer()
-                                Text("×\(d.copies)").font(.headline.monospacedDigit()).foregroundStyle(Theme.accent)
+                                .buttonStyle(.plain)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .padding(.vertical, 4)
                     }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 } header: {
-                    Text("Doubles")
+                    Text("Doubles · \(stats.duplicates.count)")
                 } footer: {
                     Text("\(stats.copies - stats.records) extra \(stats.copies - stats.records == 1 ? "copy" : "copies"): swap or sell fodder.")
                 }
@@ -215,6 +230,9 @@ struct CrateStatsView: View {
             }
         }
         .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
+        .navigationDestination(item: $drill) { d in
+            RecordListView(title: d.title, items: CrateStats.items(items, matching: d.filter))
+        }
         .task {
             renderShareCard()
             guard settings.isConfigured, value == nil else { return }
@@ -246,8 +264,9 @@ struct CrateStatsView: View {
                     NavigationLink {
                         RecordListView(title: c.name, items: CrateStats.items(items, matching: filter(c.name)))
                     } label: {
-                        HStack {
+                        HStack(spacing: 10) {
                             Text("\(i + 1)").font(.headline.monospacedDigit()).foregroundStyle(Theme.accent).frame(width: 22)
+                            CoverFan(items: Array(CrateStats.items(items, matching: filter(c.name)).prefix(3)))
                             Text(c.name).lineLimit(1)
                             Spacer()
                             Text(c.count.formatted()).foregroundStyle(.secondary).monospacedDigit()
@@ -276,32 +295,116 @@ struct CrateStatsView: View {
     }
 }
 
-/// The records behind a tapped stats row.
+/// The records behind a tapped stats row: a collage header with the numbers, then a wall of covers.
 struct RecordListView: View {
     let title: String
     let items: [DiscogsItem]
     @State private var openRelease: ReleaseRef?
 
+    private var years: String? {
+        let ys = items.compactMap(\.year).filter { $0 > 1800 }
+        guard let lo = ys.min(), let hi = ys.max() else { return nil }
+        return lo == hi ? String(lo) : "\(lo)–\(hi)"
+    }
+    private var formats: [CrateStats.Count] { CrateStats.ranked(items.map { CrateStats.format(of: $0.formats) }) }
+
     var body: some View {
-        List(items) { item in
-            Button { openRelease = ReleaseRef(releaseId: item.releaseId) } label: {
-                HStack(spacing: 12) {
-                    CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(DisplayName.clean(item.title)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(DisplayName.clean(item.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        Text([CrateStats.format(of: item.formats), item.year.map(String.init)].compactMap { $0 }
-                                .joined(separator: " · "))
-                            .jCard()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                header
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 16) {
+                    ForEach(items) { item in
+                        Button { openRelease = ReleaseRef(releaseId: item.releaseId) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 104, cornerRadius: 8)
+                                    .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                                Text(DisplayName.clean(item.title)).font(.caption.weight(.semibold)).lineLimit(2)
+                                Text([CrateStats.format(of: item.formats), item.year.map(String.init)].compactMap { $0 }
+                                        .joined(separator: " · "))
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .frame(width: 104, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .padding()
         }
         .crateBackground()
-        .navigationTitle("\(title) · \(items.count)")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.6)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(items.count.formatted()).font(.title.bold()).foregroundStyle(Theme.accent)
+                Text(items.count == 1 ? "record" : "records").font(.headline).foregroundStyle(.secondary)
+                if let years { Text("· \(years)").font(.headline).foregroundStyle(.secondary) }
+            }
+            HStack(spacing: 6) {
+                ForEach(formats) { f in
+                    Text("\(f.name) \(f.count)").font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Theme.accent.opacity(0.15), in: Capsule())
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 220, alignment: .bottomLeading)
+        .background {
+            ZStack(alignment: .topTrailing) {
+                // A tilted collage of their covers behind the numbers.
+                HStack(spacing: -28) {
+                    ForEach(Array(items.prefix(6).enumerated()), id: \.offset) { i, item in
+                        CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 110, cornerRadius: 8)
+                            .rotationEffect(.degrees(Double((i * 7) % 5) * 3 - 6))
+                            .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+                    }
+                }
+                .fixedSize()
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                LinearGradient(colors: [Theme.card, Theme.card.opacity(0.85), .clear], startPoint: .bottom, endPoint: .top)
+            }
+            .background(Theme.card)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+/// Three covers fanned out, for a ranking row.
+struct CoverFan: View {
+    let items: [DiscogsItem]
+    var body: some View {
+        ZStack {
+            ForEach(Array(items.enumerated().reversed()), id: \.offset) { i, item in
+                CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 30, cornerRadius: 4)
+                    .rotationEffect(.degrees(Double(i) * 8 - 8))
+                    .offset(x: CGFloat(i) * 9)
+                    .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+            }
+        }
+        .frame(width: 52, height: 34, alignment: .leading)
+    }
+}
+
+extension View {
+    /// Tap a bar of a chart with a text x-axis to get that bar's label.
+    func tapToOpen(_ open: @escaping (String) -> Void) -> some View {
+        chartOverlay { proxy in
+            GeometryReader { geo in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .onTapGesture { location in
+                        guard let frame = proxy.plotFrame else { return }
+                        let x = location.x - geo[frame].origin.x
+                        if let label: String = proxy.value(atX: x) { open(label) }
+                    }
+            }
+        }
     }
 }
 
