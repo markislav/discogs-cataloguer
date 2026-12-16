@@ -33,6 +33,9 @@ public actor Identifier {
     public private(set) var helpedBy: [String] = []
     /// The last reader's error, when every reader failed.
     public private(set) var readerError: String?
+    private var progress: (@Sendable (String) -> Void)?
+    /// Called with a short status ("Gemini is reading the cover…") as each step starts.
+    public func onProgress(_ report: @escaping @Sendable (String) -> Void) { progress = report }
     private var pool: [Int: Candidate] = [:]
     private var detailsFetched: Set<Int> = []
 
@@ -50,7 +53,11 @@ public actor Identifier {
     public func start(onDevice: Evidence, photos: [PhotoInput]) async throws -> IdentifyStep {
         evidence = onDevice
         pool = [:]
-        try await search()
+        // No barcode and a photo reader on hand: it reads the cover next anyway, so skip the slow
+        // round of guesses from the phone's own text (one Discogs request each).
+        let readerNext = onDevice.barcodes.isEmpty && !photos.isEmpty && !readers.isEmpty
+        progress?("Searching Discogs…")
+        try await search(coverGuesses: !readerNext)
         if Matcher.isConfident(ranked) && (!evidence.barcodes.isEmpty || readers.isEmpty || photos.isEmpty) { return step() }
         guard !photos.isEmpty else { return step() }
         // With no barcode, the first helper (Gemini when set up) always looks: text alone can be
@@ -60,6 +67,7 @@ public actor Identifier {
         for (i, reader) in readers.enumerated() {
             if Matcher.isConfident(ranked) && !(i == 0 && askFirst) { break }
             let facts: ItemFacts
+            progress?("\(reader.name) is reading the cover…")
             do {
                 let (read, cost) = try await reader.read(photos, format: evidence.format)
                 facts = read
@@ -73,9 +81,14 @@ public actor Identifier {
             usedAI = true
             helpedBy.append(reader.name)
             evidence.merge(facts, overriding: i > 0)
+            progress?("Searching Discogs for what \(reader.name) read…")
             try await search()
         }
         if anyRead { readerError = nil }
+        if readerNext && ranked.isEmpty {
+            progress?("Trying the text the phone read…")
+            try await search()
+        }
         return step()
     }
 
@@ -137,7 +150,7 @@ public actor Identifier {
     }
 
     /// Most specific search first; stop at the first that returns anything.
-    private func search() async throws {
+    private func search(coverGuesses: Bool = true) async throws {
         let e = evidence
         let fmt = e.format.discogsName
         var queries: [[String: String]] = []
@@ -160,6 +173,13 @@ public actor Identifier {
             if let fmt { q["format"] = fmt }
             queries.append(q)
         }
+        // Typed or read words that don't match Discogs' exact names ("Sammi" for "Sammi Cheng"):
+        // a keyword search, in the format first, then any format.
+        let words = [e.artist, e.title].compactMap { $0 }.joined(separator: " ")
+        if !words.isEmpty {
+            if let fmt { queries.append(["q": words, "format": fmt]) }
+            queries.append(["q": words])
+        }
 
         var found: [Candidate] = []
         var seen = Set<[String: String]>()
@@ -171,7 +191,7 @@ public actor Identifier {
 
         // Nothing structured to go on (e.g. just a front cover): search on the cover's own
         // text. Guesses can hit unrelated releases, so keep only results the cover backs up.
-        if found.isEmpty, e.title == nil, e.artist == nil, !e.ocrText.isEmpty {
+        if coverGuesses, found.isEmpty, e.title == nil, e.artist == nil, !e.ocrText.isEmpty {
             var guesses: [[String: String]] = CoverText.catnoGuesses(e.ocrText)
                 .filter { g in !e.catnos.contains(g) }.map { ["catno": $0] }
             for text in CoverText.queries(e.ocrText) {

@@ -36,9 +36,10 @@ struct IdentifyView: View {
             .padding()
 
         case .needDetails:
-            DetailsForm(intro: model.coverGuess.artist.isEmpty
+            DetailsForm(intro: model.noMatchFor.map { "No Discogs match for “\($0)”. Add the title or a catalogue number, or try another spelling." }
+                        ?? (model.coverGuess.artist.isEmpty
                         ? "Couldn't find this from the photos. Type what's printed on the sleeve or spine."
-                        : "Couldn't find this on Discogs. Check what the phone read, fix anything wrong, and search again.",
+                        : "Couldn't find this on Discogs. Check what the phone read, fix anything wrong, and search again."),
                         initial: model.coverGuess) { a, t, c in
                 model.submitDetails(artist: a, title: t, catno: c)
             }
@@ -140,8 +141,15 @@ struct CandidateRow: View {
                     Text([candidate.country, candidate.year].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
                     Text(candidate.formatLine).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                    if !candidate.reasons.isEmpty {
-                        Text(candidate.reasons.joined(separator: " · ")).font(.caption2).foregroundStyle(Theme.owned)
+                    let against = candidate.reasons.filter { $0.hasPrefix("Different") }
+                    let for_ = candidate.reasons.filter { !$0.hasPrefix("Different") }
+                    if !for_.isEmpty {
+                        Label(for_.joined(separator: " · "), systemImage: "checkmark")
+                            .font(.caption2).foregroundStyle(Theme.owned)
+                    }
+                    if !against.isEmpty {
+                        Label(against.joined(separator: " · "), systemImage: "xmark")
+                            .font(.caption2).foregroundStyle(.orange)
                     }
                 }
                 Spacer(minLength: 0)

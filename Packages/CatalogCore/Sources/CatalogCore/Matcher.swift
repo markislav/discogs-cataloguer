@@ -18,9 +18,9 @@ public enum Matcher {
             var why: [String] = []
 
             // Barcode: strongest single signal, but shared by some pressings.
-            let candDigits = Set(c.identifiers.map(Norm.digits).filter { $0.count >= 8 })
+            let candDigits = Set(c.identifiers.filter { Norm.digits($0).count >= 8 }.map(Norm.gtin))
             if !e.barcodes.isEmpty, !candDigits.isEmpty {
-                if e.barcodes.contains(where: candDigits.contains) { score += 50; why.append("Barcode matches") }
+                if e.barcodes.map(Norm.gtin).contains(where: candDigits.contains) { score += 50; why.append("Barcode matches") }
                 else { score -= 30; why.append("Different barcode") }
             }
 
@@ -60,6 +60,9 @@ public enum Matcher {
                 else { score -= 40; why.append("Different format") }
             }
             if let y = e.year, !y.isEmpty, c.year == y { score += 5 }
+            // Test pressings and promos are rarely what's in her hand, unless the item says so.
+            if c.formats.contains(where: { ["test pressing", "promo"].contains($0.lowercased()) }),
+               !ocr.contains("test"), !ocr.contains("promo") { score -= 12 }
 
             // Title/artist sanity (text searches can return unrelated releases).
             if let t = e.title, Norm.key(t).count >= 3, Norm.key(c.title).contains(Norm.key(t)) { score += 5 }

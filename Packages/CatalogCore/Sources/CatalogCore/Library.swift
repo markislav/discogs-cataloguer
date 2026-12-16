@@ -265,7 +265,7 @@ public struct LibraryIndex: Sendable {
                 matches = matches.filter { (DisplayName.clean($0.artist) + "|" + $0.title).lowercased() == album }
             }
             if !item.barcode.isEmpty {
-                matches += items.filter { i in i.catnos.contains { Norm.digits($0) == item.barcode } }
+                matches += items.filter { i in i.catnos.contains { Norm.digits($0).count >= 8 && Norm.gtin($0) == Norm.gtin(item.barcode) } }
             }
             let fresh = matches.filter { !claimed.contains($0.id) }
             fresh.forEach { claimed.insert($0.id) }

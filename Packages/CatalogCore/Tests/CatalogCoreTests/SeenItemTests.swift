@@ -112,3 +112,14 @@ final class HaulSeenTests: XCTestCase {
         else { XCTFail("\(right)") }
     }
 }
+
+final class BarcodePaddingTests: XCTestCase {
+    func testPaddedBarcodeMatchesDiscogsSpelling() {
+        let c = Candidate(id: 1, title: "Blink-182 - Take Off Your Pants And Jacket", country: "Europe", year: "2026",
+                          formats: ["Vinyl", "LP", "Vinyl", "LP"], labels: ["Geffen Records"],
+                          catnos: ["00881061118497"], identifiers: ["0 881061 118497"])
+        let ranked = Matcher.rank([c], evidence: Evidence(barcodes: ["00881061118497"]))
+        XCTAssertTrue(ranked[0].reasons.contains("Barcode matches"))
+        XCTAssertEqual(c.formatLine, "Vinyl, LP")
+    }
+}

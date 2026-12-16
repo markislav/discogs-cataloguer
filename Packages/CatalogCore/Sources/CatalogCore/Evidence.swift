@@ -98,7 +98,11 @@ public struct Candidate: Identifiable, Sendable, Equatable {
     public var score: Double = 0
     public var reasons: [String] = []
 
-    public var formatLine: String { formats.joined(separator: ", ") }
+    /// "Vinyl, LP, Album, Reissue, Single Sided": each word once (multi-disc sets repeat them).
+    public var formatLine: String {
+        var seen = Set<String>()
+        return formats.filter { seen.insert($0.lowercased()).inserted }.joined(separator: ", ")
+    }
     public var webURL: URL { URL(string: "https://www.discogs.com/release/\(id)")! }
 
     public init(id: Int, title: String, country: String, year: String, formats: [String], labels: [String],
@@ -138,6 +142,12 @@ enum Norm {
         String(s.uppercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && $0.isASCII })
     }
     static func digits(_ s: String) -> String { String(s.filter(\.isNumber)) }
+    /// Barcode digits without padding zeros: UPC-A, EAN-13 and GTIN-14 spellings of the same code
+    /// ("0 81227 97977 2", "0081227979772") compare equal.
+    static func gtin(_ s: String) -> String {
+        let d = digits(s).drop { $0 == "0" }
+        return String(d)
+    }
 }
 
 extension String {

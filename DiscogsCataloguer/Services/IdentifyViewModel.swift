@@ -26,6 +26,8 @@ final class IdentifyViewModel: Identifiable, Hashable {
     private(set) var ownedCopies = 0
     /// What the phone read on the cover, to pre-fill the "type what's printed" form.
     private(set) var coverGuess = (artist: "", title: "", catno: "")
+    /// Set when a typed search found nothing, to say so above the form.
+    private(set) var noMatchFor: String?
 
     /// Set when choosing a release for someone else (a haul row) instead of adding it here.
     @ObservationIgnored var onPick: ((Candidate) -> Void)?
@@ -43,6 +45,15 @@ final class IdentifyViewModel: Identifiable, Hashable {
         self.settings = settings
         self.discogs = settings.discogs()
         self.identifier = Identifier(discogs: discogs, readers: settings.photoReaders())
+        let identifier = self.identifier
+        Task { [weak self] in
+            await identifier.onProgress { message in
+                Task { @MainActor in
+                    guard let self, case .working = self.stage else { return }
+                    self.stage = .working(message)
+                }
+            }
+        }
     }
 
     var isWorking: Bool { if case .working = stage { return true }; return false }
@@ -53,16 +64,15 @@ final class IdentifyViewModel: Identifiable, Hashable {
         run("Reading barcodes and text…") {
             let evidence = await ImageTools.onDeviceEvidence(photos, format: format)
             let guess = CoverText.formGuess(evidence.ocrText)
-            await MainActor.run {
-                self.coverGuess = guess
-                self.stage = .working("Searching Discogs…")
-            }
+            await MainActor.run { self.coverGuess = guess }
             let inputs = await ImageTools.photoInputs(photos)
             return try await self.identifier.start(onDevice: evidence, photos: inputs)
         }
     }
 
     func submitDetails(artist: String, title: String, catno: String) {
+        coverGuess = (artist, title, catno)
+        noMatchFor = [artist, title, catno].filter { !$0.isEmpty }.joined(separator: " · ")
         run("Searching Discogs…") {
             try await self.identifier.addDetails(ItemFacts(artist: artist, title: title,
                                                            catalogNumbers: catno.isEmpty ? [] : [catno]))
