@@ -166,6 +166,14 @@ public actor DiscogsClient {
         return name
     }
 
+    /// Discogs' estimate of what the collection is worth, as formatted prices in her currency
+    /// ("A$12,345.67"). Only the owner can see it.
+    public func collectionValue(username: String) async throws -> CollectionValue {
+        let r = try await request("GET", "/users/\(username)/collection/value")
+        return CollectionValue(minimum: r["minimum"]?.string ?? "", median: r["median"]?.string ?? "",
+                               maximum: r["maximum"]?.string ?? "")
+    }
+
     public func folders(username: String) async throws -> [DiscogsFolder] {
         let r = try await request("GET", "/users/\(username)/collection/folders")
         return (r["folders"]?.array ?? []).compactMap {
@@ -285,5 +293,14 @@ public actor DiscogsClient {
         summary.genres = r["genres"]?.stringArray ?? []
         summary.styles = r["styles"]?.stringArray ?? []
         return summary
+    }
+}
+
+public struct CollectionValue: Sendable, Equatable {
+    public let minimum: String
+    public let median: String
+    public let maximum: String
+    public init(minimum: String, median: String, maximum: String) {
+        self.minimum = minimum; self.median = median; self.maximum = maximum
     }
 }

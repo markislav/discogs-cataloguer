@@ -31,6 +31,17 @@ final class CrateStatsTests: XCTestCase {
         XCTAssertEqual(s.addedByMonth.last, .init(name: "2026-12", count: 1))
         XCTAssertEqual(s.addedThisYear, 2)
         XCTAssertEqual(s.oldest?.artist, "Kate Bush")
+        XCTAssertEqual(s.addedLast30Days, 2)
+        XCTAssertEqual(s.nextMilestone.target, 25)
+        XCTAssertEqual(s.nextMilestone.toGo, 21)
+        XCTAssertEqual(s.duplicates.map(\.item.releaseId), [1])
+        XCTAssertEqual(s.duplicates.first?.copies, 2)
+
+        XCTAssertEqual(CrateStats.items(items, matching: .artist("Jimmy Barnes")).map(\.releaseId), [1, 2])
+        XCTAssertEqual(CrateStats.items(items, matching: .decade(1980)).map(\.releaseId), [1])
+        XCTAssertEqual(CrateStats.items(items, matching: .format("Cassette")).map(\.releaseId), [3])
+        XCTAssertEqual(CrateStats.items(items, matching: .style("Pub Rock")).map(\.releaseId), [1])
+        XCTAssertEqual(CrateStats.items(items, matching: .label("Mushroom")).count, 3)
     }
 
     func testEmptyLibrary() {

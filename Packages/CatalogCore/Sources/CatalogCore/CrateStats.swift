@@ -24,7 +24,41 @@ public struct CrateStats: Sendable, Equatable {
     /// Records added per month for the last 12 months, oldest first ("2026-01").
     public let addedByMonth: [Count]
     public let addedThisYear: Int
+    /// Records added in the last 30 days (the first big import makes "this year" meaningless).
+    public let addedLast30Days: Int
     public let oldest: DiscogsItem?
+    /// Releases she owns more than one copy of, most copies first.
+    public let duplicates: [Duplicate]
+
+    public struct Duplicate: Sendable, Equatable, Identifiable {
+        public let item: DiscogsItem
+        public let copies: Int
+        public var id: Int { item.releaseId }
+    }
+
+    /// What a tapped stats row stands for.
+    public enum Filter: Sendable, Hashable {
+        case artist(String), style(String), label(String), decade(Int), format(String)
+    }
+
+    /// Owned releases (each once) that a stats row counts.
+    public static func items(_ items: [DiscogsItem], matching filter: Filter) -> [DiscogsItem] {
+        var seen = Set<Int>()
+        let unique = items.filter { $0.kind == .collection && seen.insert($0.releaseId).inserted }
+        let picked = unique.filter { item in
+            switch filter {
+            case .artist(let name): return DisplayName.clean(item.artist).lowercased() == name.lowercased()
+            case .style(let name): return (item.styles.isEmpty ? item.genres : item.styles).contains(name)
+            case .label(let name): return item.labels.first.map(DisplayName.clean) == name
+            case .decade(let d): return (item.year ?? 0) / 10 * 10 == d && (item.year ?? 0) > 1800
+            case .format(let f): return format(of: item.formats) == f
+            }
+        }
+        return picked.sorted { a, b in
+            let aa = DisplayName.clean(a.artist).lowercased(), ba = DisplayName.clean(b.artist).lowercased()
+            return aa != ba ? aa < ba : (a.year ?? 0) < (b.year ?? 0)
+        }
+    }
 
     public init(_ items: [DiscogsItem], now: Date = .now, calendar: Calendar = .init(identifier: .gregorian)) {
         let owned = items.filter { $0.kind == .collection }
@@ -62,7 +96,28 @@ public struct CrateStats: Sendable, Equatable {
         let year = String(format: "%04d", utc.component(.year, from: now))
         addedThisYear = addedMonths.filter { $0.hasPrefix(year) }.count
 
+        let cutoff = now.addingTimeInterval(-30 * 24 * 3600)
+        let iso = ISO8601DateFormatter()
+        addedLast30Days = unique.filter { item in
+            guard let added = item.added, let date = iso.date(from: added) else { return false }
+            return date >= cutoff && date <= now.addingTimeInterval(24 * 3600)
+        }.count
+
+        let copyCounts = Dictionary(grouping: owned, by: \.releaseId).mapValues(\.count)
+        duplicates = unique.compactMap { item in
+            let n = copyCounts[item.releaseId] ?? 1
+            return n > 1 ? Duplicate(item: item, copies: n) : nil
+        }
+        .sorted { $0.copies != $1.copies ? $0.copies > $1.copies : $0.item.displayTitle < $1.item.displayTitle }
+
         oldest = unique.filter { ($0.year ?? 0) > 1800 }.min { $0.year! < $1.year! }
+    }
+
+    /// The next round number of records: every 25 below 100, then every 100; e.g. 1,208 → (1,300, 92 to go).
+    public var nextMilestone: (target: Int, toGo: Int) {
+        let step = records < 100 ? 25 : 100
+        let target = (records / step + 1) * step
+        return (target, target - records)
     }
 
     /// The physical format, from Discogs' format names and descriptions.

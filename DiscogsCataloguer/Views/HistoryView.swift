@@ -28,11 +28,6 @@ struct HistoryView: View {
             List {
                 if store.stats.records > 0 {
                     Section {
-                        StereoView(items: store.library.items) { openRelease = ReleaseRef(releaseId: $0.releaseId) }
-                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
-                            .listRowBackground(Color.clear)
-                    }
-                    Section {
                         CrateStatsCard(stats: store.stats)
                             .listRowBackground(Theme.card)
                     } header: {
