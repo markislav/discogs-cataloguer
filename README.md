@@ -1,5 +1,7 @@
-# Discogs Cataloguer (iOS)
+# Christine's Crate
 
+
+*Crate* on the home screen. An iPhone app for checking shelves in record shops (offline) and cataloguing finds into Discogs. Originally "Discogs Cataloguer".
 An iPhone app that photographs a record, CD, cassette or DVD, works out the **exact Discogs
 release** (the specific pressing, not just the album), asks you a follow-up question when the
 photos aren't enough, and adds the release to your Discogs collection.
