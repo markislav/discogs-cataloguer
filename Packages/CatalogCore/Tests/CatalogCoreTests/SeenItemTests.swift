@@ -48,6 +48,13 @@ final class SeenItemTests: XCTestCase {
         XCTAssertEqual(Set(results.map(\.id)).count, results.count)
     }
 
+    func testPhoneReadOfASpineGeminiSawAddsNoSecondMatch() {
+        let index = LibraryIndex([item(1, "Matchbox Twenty", "Yourself Or Someone Like You"), item(2, "Sylvester", "Someone Like You")])
+        let ocr = [SpineResult(id: 0, text: "matchbox 20 yourself or someone like you Lava Records", matches: [index.items[1]])]
+        let results = index.checkSeen([SeenItem(artist: "Matchbox 20", title: "Yourself Or Someone Like You")], ocr: ocr)
+        XCTAssertEqual(results.flatMap(\.matches).map(\.releaseId), [1])
+    }
+
     func testPlausibleWorksInAnyScript() {
         let seen = SeenItem(artist: "鄭秀文 = Sammi Cheng", title: "濃情")
         XCTAssertTrue(Recommender.plausible(candidate(1, "鄭秀文* - 濃情"), seen: seen))

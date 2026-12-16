@@ -259,6 +259,11 @@ public struct LibraryIndex: Sendable {
             let key = (item.artist + "|" + item.title).lowercased()
             guard seenKeys.insert(key).inserted else { continue }
             var matches = match(text: [item.artist, item.title, item.catno].joined(separator: " "))
+            // One spine is one album: keep the best match and other copies of that album only.
+            if let best = matches.first {
+                let album = (DisplayName.clean(best.artist) + "|" + best.title).lowercased()
+                matches = matches.filter { (DisplayName.clean($0.artist) + "|" + $0.title).lowercased() == album }
+            }
             if !item.barcode.isEmpty {
                 matches += items.filter { i in i.catnos.contains { Norm.digits($0) == item.barcode } }
             }
@@ -267,7 +272,15 @@ public struct LibraryIndex: Sendable {
             if !matches.isEmpty && fresh.isEmpty { continue }      // the same album read twice
             results.append(SpineResult(id: results.count, text: item.display, matches: fresh, seen: item))
         }
+        // The phone's matches add spines Gemini missed, but not a second reading of a spine it did
+        // see ("…yourself or someone like you" also matching Sylvester's "Someone Like You").
+        let seenWords = seen.map { Set(Text.tokens($0.artist + " " + $0.title, dropStopwords: true)) }
         for r in ocr where !r.matches.isEmpty {
+            let words = Text.tokens(r.text, dropStopwords: true)
+            let sameSpine = seenWords.contains { sw in
+                !words.isEmpty && Double(words.filter { sw.contains($0) }.count) / Double(words.count) >= 0.5
+            }
+            if sameSpine { continue }
             let fresh = r.matches.filter { !claimed.contains($0.id) }
             guard !fresh.isEmpty else { continue }
             fresh.forEach { claimed.insert($0.id) }
