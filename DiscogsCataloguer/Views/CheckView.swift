@@ -613,6 +613,7 @@ struct ShelfCheckView: View {
     @State private var expandedOwned = Set<Int>()
     @State private var fixing: SpineFix?
     @State private var viewing: PhotoViewerRequest?
+    private var prices: PriceBook { PriceBook.shared }
 
     var body: some View {
         List {
@@ -707,6 +708,15 @@ struct ShelfCheckView: View {
         .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
         .task { await session.begin(store: store, settings: settings, online: connectivity.isOnline) }
         .onAppear { session.markSeen() }
+        // Prices come last, once the check's own lookups are done: picks first, then the wantlist,
+        // then everything else. Nothing she owns needs one.
+        .task(id: session.phase == .done && connectivity.isOnline && !session.showsSingleItem) {
+            guard session.phase == .done, connectivity.isOnline, !session.showsSingleItem, settings.isConfigured else { return }
+            let ids = session.worthALook.compactMap { $0.release?.id }
+                + session.wanted.compactMap { $0.1?.release?.id ?? $0.2.first?.releaseId }
+                + session.others.compactMap { $0.release?.id }
+            await prices.load(ids, client: settings.discogs())
+        }
         .onChange(of: session.finishedWhileAway) { _, finished in if finished { session.markSeen() } }
     }
 
@@ -720,6 +730,7 @@ struct ShelfCheckView: View {
                                thumb: (finding?.release?.thumbURL) ?? items.first?.thumb.flatMap(URL.init(string:)),
                                badge: .wanted, badgeText: "On your wantlist!",
                                lines: [CopiesLine.text(items)],
+                               price: prices.line(for: finding?.release?.id ?? items.first?.releaseId),
                                read: spine?.text ?? finding?.spineText ?? "",
                                photo: spineId.flatMap { session.location(ofSpine: $0) },
                                onPhoto: show,
@@ -741,6 +752,7 @@ struct ShelfCheckView: View {
                            badgeText: "Collectors want this",
                            detail: f.release?.pressingLine,
                            lines: Array(((f.claudeReason.map { [$0] } ?? []) + f.reasons).prefix(2)),
+                           price: prices.line(for: f.release?.id),
                            read: f.spineText,
                            photo: session.location(ofSpine: f.id),
                            onPhoto: show,
@@ -780,6 +792,7 @@ struct ShelfCheckView: View {
                     FindingRow(title: f.release?.displayTitle ?? SpineFix.clean(f.spineText), thumb: f.release?.thumbURL,
                                detail: f.release?.pressingLine,
                                lines: f.release == nil ? ["Not sure what this is. Tap to name it."] : [],
+                               price: prices.line(for: f.release?.id),
                                read: f.release == nil ? "" : f.spineText,
                                photo: session.location(ofSpine: f.id),
                                onPhoto: show,
@@ -895,6 +908,8 @@ private struct FindingRow: View {
     /// "VINYL · 1980 · EPC 83468", to hold against the sleeve.
     var detail: String? = nil
     var lines: [String] = []
+    /// "From $12 on Discogs · 8 for sale", once it's been looked up.
+    var price: String? = nil
     /// What was read off the photo; shown only when it says something the title doesn't.
     var read: String = ""
     var photo: (photo: Int, box: Box?)? = nil
@@ -911,6 +926,10 @@ private struct FindingRow: View {
                         if let badge { OwnershipBadge(style: badge, text: badgeText) }
                         if let detail, !detail.isEmpty { Text(detail).jCard() }
                         ForEach(lines.filter { !$0.isEmpty }, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                        if let price {
+                            Label(price, systemImage: "tag").font(.caption).foregroundStyle(.secondary)
+                                .labelStyle(.titleAndIcon)
+                        }
                         ReadAs(read: read, title: title)
                     }
                     Spacer(minLength: 0)

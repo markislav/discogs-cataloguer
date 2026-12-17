@@ -174,6 +174,15 @@ public actor DiscogsClient {
                                maximum: r["maximum"]?.string ?? "")
     }
 
+    /// The cheapest copy for sale on Discogs right now, in her currency, and how many are listed.
+    /// (A typical price is only given to seller accounts, so this is the honest benchmark.)
+    public func marketPrice(releaseId: Int) async throws -> MarketPrice {
+        let r = try await request("GET", "/marketplace/stats/\(releaseId)")
+        return MarketPrice(lowest: r["lowest_price"]?["value"]?.double,
+                           currency: r["lowest_price"]?["currency"]?.string ?? "",
+                           forSale: r["num_for_sale"]?.int ?? 0, checked: .now)
+    }
+
     public func folders(username: String) async throws -> [DiscogsFolder] {
         let r = try await request("GET", "/users/\(username)/collection/folders")
         return (r["folders"]?.array ?? []).compactMap {
@@ -303,4 +312,16 @@ public struct CollectionValue: Sendable, Equatable {
     public init(minimum: String, median: String, maximum: String) {
         self.minimum = minimum; self.median = median; self.maximum = maximum
     }
+}
+
+public struct MarketPrice: Sendable, Codable, Equatable {
+    public var lowest: Double?
+    public var currency: String
+    public var forSale: Int
+    public var checked: Date
+    public init(lowest: Double?, currency: String, forSale: Int, checked: Date) {
+        self.lowest = lowest; self.currency = currency; self.forSale = forSale; self.checked = checked
+    }
+    /// Prices move slowly; a week-old answer is still a fair benchmark.
+    public var isFresh: Bool { Date.now.timeIntervalSince(checked) < 7 * 24 * 3600 }
 }
