@@ -14,6 +14,9 @@ struct PhotoViewerRequest: Identifiable {
 struct PhotoViewer: View {
     let request: PhotoViewerRequest
     @State private var index: Int
+    @State private var zoomed = false
+    /// How far she's dragged the photo down; past a point, letting go closes it.
+    @State private var pull: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
 
     init(request: PhotoViewerRequest) {
@@ -23,14 +26,34 @@ struct PhotoViewer: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
+            Color.black.opacity(1 - min(0.6, Double(pull) / 400)).ignoresSafeArea()
             TabView(selection: $index) {
                 ForEach(request.images.indices, id: \.self) { i in
-                    ZoomableImage(image: request.images[i], box: i == request.start ? request.highlight : nil).tag(i)
+                    ZoomableImage(image: request.images[i], box: i == request.start ? request.highlight : nil,
+                                  zoomed: $zoomed).tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: request.images.count > 1 ? .automatic : .never))
             .ignoresSafeArea()
+            .offset(y: pull)
+            .scaleEffect(1 - min(0.15, pull / 1500))
+            // Drag down to close, like Photos. Sideways still swipes between photos; zoomed in, a
+            // drag pans instead.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 15)
+                    .onChanged { v in
+                        guard !zoomed, v.translation.height > 0,
+                              abs(v.translation.height) > abs(v.translation.width) * 1.2 else { return }
+                        pull = v.translation.height
+                    }
+                    .onEnded { v in
+                        if pull > 110 || (pull > 40 && v.predictedEndTranslation.height > 300) {
+                            dismiss()
+                        } else {
+                            withAnimation(.spring(duration: 0.3)) { pull = 0 }
+                        }
+                    }
+            )
 
             Button { dismiss() } label: {
                 Image(systemName: "xmark.circle.fill")
@@ -48,6 +71,7 @@ struct PhotoViewer: View {
 private struct ZoomableImage: View {
     let image: UIImage
     var box: Box? = nil
+    @Binding var zoomed: Bool
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -79,6 +103,7 @@ private struct ZoomableImage: View {
                     .onEnded { _ in
                         lastScale = scale
                         if scale == 1 { reset() }
+                        zoomed = scale > 1
                     }
             )
             // Dragging only pans when zoomed in; otherwise it swipes to the next photo.
@@ -94,6 +119,7 @@ private struct ZoomableImage: View {
             .onTapGesture(count: 2) {
                 withAnimation(.spring(duration: 0.3)) {
                     if scale > 1 { reset() } else { scale = 2.5; lastScale = 2.5 }
+                    zoomed = scale > 1
                 }
             }
     }

@@ -248,10 +248,30 @@ public enum Recommender {
         let artist = Text.artistTokens(seen.artist.components(separatedBy: " = ").first ?? seen.artist)
         let title = Text.tokens(seen.title.components(separatedBy: " = ").first ?? seen.title, dropStopwords: true)
         let romanArtist = seen.artist.components(separatedBy: " = ").dropFirst().first.map { Text.artistTokens($0) } ?? []
-        let artistOK = artist.isEmpty || Text.coverage(artist, in: all) >= 0.5
-            || (!romanArtist.isEmpty && Text.coverage(romanArtist, in: all) >= 0.5)
+        // "Billy Field" isn't "Billy Joel": a one- or two-word name must match in full.
+        let need = artist.count <= 2 ? 1.0 : 0.67
+        let compilation = artist.isEmpty || Set(artist).isSubset(of: ["various", "artists"])
+        let resultIsCompilation = resultArtist.isEmpty || Set(resultArtist).isSubset(of: ["various", "artists"])
+        let artistOK: Bool
+        if compilation {
+            // No artist on the cover ("Swinging Stars", "Top Of The Pops"): a compilation, not a
+            // band's album that happens to share the name.
+            artistOK = resultIsCompilation || Text.coverage(resultArtist, in: title) == 1
+        } else {
+            artistOK = Text.coverage(artist, in: all) >= need
+                || (!romanArtist.isEmpty && Text.coverage(romanArtist, in: all) >= need)
+        }
         let titleOK = title.isEmpty ? Text.coverage(artist, in: resultTitle) >= 0.5 : Text.coverage(title, in: resultTitle) >= 0.5
-        return artistOK && titleOK
+        // And the other way: most of the result's title must be on the cover ("The Mersey Sound" isn't
+        // "Mersey Beat '62-'64 (The Sound Of Liverpool)"). Generic words and numbers don't count.
+        let printed = Set(title + artist)
+        let distinctive = resultTitle.filter {
+            !Text.stopwords.contains($0) && !Text.generic.contains($0) && !$0.contains(where: \.isNumber) && $0.count >= 2
+                && !["ii", "iii", "iv", "vi"].contains($0)
+        }
+        let covered = distinctive.filter { w in printed.contains(w) || printed.contains { $0.count >= 5 && Text.editDistance($0, w) <= 1 } }.count
+        let reverseOK = distinctive.isEmpty || title.isEmpty || covered * 2 > distinctive.count
+        return artistOK && titleOK && reverseOK
     }
 
     /// Discogs searches for an item Gemini read. With the format known (a CD on the shelf), each

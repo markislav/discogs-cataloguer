@@ -246,6 +246,9 @@ final class ShelfSession: Identifiable, Hashable {
     /// Show the one-item answer instead of shelf results.
     var showsSingleItem: Bool { verdict != nil && photos.count == 1 }
     @ObservationIgnored private var lines: [[TextLine]] = []
+    /// The phone's own reading of each photo, so its finds can say which photo they're in.
+    @ObservationIgnored private var linesByPhoto: [UUID: [[TextLine]]] = [:]
+    @ObservationIgnored private var ocrPhoto: [String: Int] = [:]
     @ObservationIgnored private var adviceTask: Task<Void, Never>?
     /// The first photo's cover read, kept so a single-item check can finish once back online.
     @ObservationIgnored private var coverRead: ImageTools.CoverRead?
@@ -430,7 +433,11 @@ final class ShelfSession: Identifiable, Hashable {
     /// Which photo a read came from (only worth saying when there's more than one), and where
     /// in it Gemini saw the item.
     func location(ofSpine id: Int) -> (photo: Int, box: Box?)? {
-        guard photos.count > 1, let seen = spines.first(where: { $0.id == id })?.seen else { return nil }
+        guard photos.count > 1, let spine = spines.first(where: { $0.id == id }) else { return nil }
+        guard let seen = spine.seen else {
+            // Read by the phone, not Gemini: the photo is known but not where in it.
+            return ocrPhoto[spine.text].map { ($0, nil) }
+        }
         guard let i = photos.firstIndex(where: { seenByPhoto[$0.id]?.contains(seen) == true }) else { return nil }
         return (i, seen.box)
     }
@@ -477,6 +484,7 @@ final class ShelfSession: Identifiable, Hashable {
             Task { @MainActor in self.phase = .reading(value) }
         }
         lines += newLines
+        linesByPhoto[photo.id] = newLines
         let seen = await geminiRead
         note(seen, for: photo)
         recomputeSpines(store: store)
@@ -498,6 +506,10 @@ final class ShelfSession: Identifiable, Hashable {
 
     private func recomputeSpines(store: LibraryStore) {
         let ocr = store.index.checkSpines(lines)
+        ocrPhoto = [:]
+        for (i, photo) in photos.enumerated() {
+            for r in store.index.checkSpines(linesByPhoto[photo.id] ?? []) where ocrPhoto[r.text] == nil { ocrPhoto[r.text] = i }
+        }
         let seen = photos.flatMap { seenByPhoto[$0.id] ?? [] }
         spines = seen.isEmpty ? ocr : store.index.checkSeen(seen, ocr: ocr)
     }

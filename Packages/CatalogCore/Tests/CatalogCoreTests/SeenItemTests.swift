@@ -192,3 +192,31 @@ final class ListingPhotoTests: XCTestCase {
         XCTAssertEqual(profile.knownArtist(in: "The Beatles")?.name, "The Beatles")
     }
 }
+
+final class ListingMatchTests: XCTestCase {
+    private func c(_ title: String) -> Candidate {
+        Candidate(id: 1, title: title, country: "AU", year: "1970", formats: ["Vinyl"], labels: [], catnos: [], identifiers: [])
+    }
+
+    func testWrongDiscogsHitsAreRejected() {
+        XCTAssertFalse(Recommender.plausible(c("Billy Joel - Greatest Hits Volume I & Volume II"), seen: SeenItem(artist: "Billy Field", title: "17 Hits")))
+        XCTAssertFalse(Recommender.plausible(c("Mapache - Swinging Stars"), seen: SeenItem(artist: "", title: "Swinging Stars")))
+        XCTAssertFalse(Recommender.plausible(c("The Rezillos - Top Of The Pops"), seen: SeenItem(artist: "Various", title: "Top Of The Pops")))
+        XCTAssertFalse(Recommender.plausible(c("Various - Mersey Beat '62-'64 [The Sound Of Liverpool]"), seen: SeenItem(artist: "", title: "The Mersey Sound")))
+    }
+
+    func testRightDiscogsHitsStillPass() {
+        XCTAssertTrue(Recommender.plausible(c("The Seekers - The Seekers' Greatest Hits"), seen: SeenItem(artist: "The Seekers", title: "Greatest Hits")))
+        XCTAssertTrue(Recommender.plausible(c("Various - Twenty Golden Oldies"), seen: SeenItem(artist: "", title: "Twenty Golden Oldies")))
+        XCTAssertTrue(Recommender.plausible(c("Pat Boone - Look Ahead"), seen: SeenItem(artist: "Pat Boone", title: "Look Ahead")))
+        XCTAssertTrue(Recommender.plausible(c("Bill Haley And His Comets - Bill Haley's Greatest Hits!"), seen: SeenItem(artist: "Bill Haley", title: "Greatest Hits")))
+    }
+
+    func testTracklistLineIsNotHerCopy() {
+        let seekers = DiscogsItem(kind: .collection, releaseId: 5, masterId: nil, artist: "The Seekers", title: "A World Of Our Own",
+                                  year: 1965, formats: ["Vinyl"], catnos: [], thumb: nil)
+        let index = LibraryIndex([seekers])
+        let ocr = [SpineResult(id: 0, text: "FRANKI FRANKIE Rowhide LAINE dusty WORLD OF OUR OWN FLL NEVER FIND", matches: [seekers])]
+        XCTAssertTrue(index.checkSeen([SeenItem(artist: "Frankie Laine", title: "Golden Highlights")], ocr: ocr).allSatisfy { $0.matches.isEmpty })
+    }
+}

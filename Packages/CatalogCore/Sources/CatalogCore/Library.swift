@@ -305,6 +305,13 @@ public struct LibraryIndex: Sendable {
                 !words.isEmpty && Double(words.filter { sw.contains($0) }.count) / Double(words.count) >= 0.5
             }
             if sameSpine { continue }
+            // And the line must be about that record: a tracklist or another cover's text that merely
+            // contains a title she owns ("…A World Of Our Own…") isn't her copy.
+            if let best = r.matches.first {
+                let name = Set(Text.tokens(best.artist + " " + best.title, dropStopwords: true))
+                let content = words.filter { $0.count > 2 && !$0.contains(where: \.isNumber) }
+                guard !content.isEmpty, content.filter(name.contains).count * 2 >= content.count else { continue }
+            }
             let fresh = r.matches.filter { !claimed.contains($0.id) }
             guard !fresh.isEmpty else { continue }
             fresh.forEach { claimed.insert($0.id) }
