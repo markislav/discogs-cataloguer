@@ -51,7 +51,7 @@ struct ReleaseSheet: View {
                             let format = summary.formats.first?.components(separatedBy: ",").first?
                                 .trimmingCharacters(in: .whitespaces) ?? ""
                             if !format.isEmpty {
-                                Label("This is the \(format) release", systemImage: formatIcon(format))
+                                Label("Showing the \(format) release", systemImage: formatIcon(format))
                                     .font(.headline)
                                     .foregroundStyle(Theme.accent)
                             }

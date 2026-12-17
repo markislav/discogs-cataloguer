@@ -144,3 +144,24 @@ final class VolumeTests: XCTestCase {
         XCTAssertFalse(Recommender.plausible(one, seen: SeenItem(artist: "Genesis", title: "Live / The Way We Walk Volume Two: The Longs")))
     }
 }
+
+final class SelfTitledTests: XCTestCase {
+    func testOneWordSelfTitledNeedsMoreThanTheWord() {
+        let train = DiscogsItem(kind: .collection, releaseId: 9, masterId: nil, artist: "Train", title: "Train",
+                                year: 1998, formats: ["CD"], catnos: [], thumb: nil)
+        let index = LibraryIndex([train])
+        XCTAssertTrue(index.match(text: "Love Train").isEmpty)
+        XCTAssertTrue(index.match(text: "Midnight Train To Georgia").isEmpty)
+        XCTAssertEqual(index.match(text: "Train Train").map(\.releaseId), [9])
+        XCTAssertEqual(index.match(text: "TRAIN").map(\.releaseId), [9])
+    }
+
+    func testLoneOCRWordDoesNotJoinGeminiList() {
+        let train = DiscogsItem(kind: .collection, releaseId: 9, masterId: nil, artist: "Train", title: "Train",
+                                year: 1998, formats: ["CD"], catnos: [], thumb: nil)
+        let index = LibraryIndex([train])
+        let ocr = [SpineResult(id: 0, text: "TRAIN", matches: [train])]
+        let seen = [SeenItem(artist: "Frank Sinatra", title: "Songs For Swingin' Lovers!")]
+        XCTAssertFalse(index.checkSeen(seen, ocr: ocr).contains { !$0.matches.isEmpty })
+    }
+}

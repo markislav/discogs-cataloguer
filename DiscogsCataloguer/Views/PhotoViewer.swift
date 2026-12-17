@@ -1,10 +1,13 @@
 import SwiftUI
+import CatalogCore
 
 /// Which photo to open full screen.
 struct PhotoViewerRequest: Identifiable {
     let id = UUID()
     let images: [UIImage]
     let start: Int
+    /// An item to outline on the starting photo (Vision-style coordinates, origin bottom left).
+    var highlight: Box? = nil
 }
 
 /// Full-screen photos: swipe between them, pinch or double-tap to zoom, drag to look around.
@@ -23,7 +26,7 @@ struct PhotoViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $index) {
                 ForEach(request.images.indices, id: \.self) { i in
-                    ZoomableImage(image: request.images[i]).tag(i)
+                    ZoomableImage(image: request.images[i], box: i == request.start ? request.highlight : nil).tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: request.images.count > 1 ? .automatic : .never))
@@ -44,6 +47,7 @@ struct PhotoViewer: View {
 
 private struct ZoomableImage: View {
     let image: UIImage
+    var box: Box? = nil
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -53,6 +57,18 @@ private struct ZoomableImage: View {
         Image(uiImage: image)
             .resizable()
             .scaledToFit()
+            .overlay {
+                if let box {
+                    GeometryReader { geo in
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(Theme.accent, lineWidth: 3)
+                            .shadow(color: Theme.accent.opacity(0.8), radius: 6)
+                            .frame(width: box.width * geo.size.width + 8, height: box.height * geo.size.height + 8)
+                            .position(x: box.midX * geo.size.width, y: (1 - box.midY) * geo.size.height)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
             .scaleEffect(scale)
             .offset(offset)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

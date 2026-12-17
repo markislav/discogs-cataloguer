@@ -32,7 +32,7 @@ struct CheckView: View {
                     .padding(.horizontal)
                     .padding(.top, covers.isEmpty ? 8 : 4)
 
-                Text("Do we have it?")
+                Text("Do I have it?")
                     .font(.largeTitle.bold())
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
@@ -49,8 +49,8 @@ struct CheckView: View {
                         Button { showCamera = true } label: {
                             VStack(spacing: 10) {
                                 Image(systemName: "camera.viewfinder").font(.system(size: 54))
-                                Text("Check a shelf").font(.title2.bold())
-                                Text("Snap a shelf or stack to spot wantlist gems and what you already have.")
+                                Text("Check a photo").font(.title2.bold())
+                                Text("Shelves, crates, stacks or a single cover. See what you have, what you want and what you'd love.")
                                     .font(.subheadline).multilineTextAlignment(.center).opacity(0.85)
                             }
                             .foregroundStyle(.white)
@@ -62,10 +62,10 @@ struct CheckView: View {
 
                         HStack(spacing: 12) {
                             SmallAction(icon: "barcode.viewfinder", title: "Scan barcodes") { showScanner = true }
-                            SmallAction(icon: "photo.on.rectangle", title: "Use a saved photo") { libraryRequest = "Shelf" }
+                            SmallAction(icon: "photo.on.rectangle", title: "Photos & screenshots") { libraryRequest = "Shelf" }
                         }
 
-                        Button { showTips = true } label: { Label("Tips for good shelf photos", systemImage: "questionmark.circle") }
+                        Button { showTips = true } label: { Label("Tips for good photos", systemImage: "questionmark.circle") }
                             .font(.footnote)
 
                         if !history.sessions.isEmpty { recentChecks }
@@ -77,7 +77,7 @@ struct CheckView: View {
             .scrollDismissesKeyboard(.immediately)
             .background(Theme.background.ignoresSafeArea())
             .refreshable { await store.sync(settings) }
-            .navigationTitle("Do we have it?")
+            .navigationTitle("Do I have it?")
             .toolbar(.hidden, for: .navigationBar)   // banner sits above our own title
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker { image in open(ShelfSession(first: CapturedPhoto(label: "Shelf", image: image))) }
@@ -91,10 +91,10 @@ struct CheckView: View {
                 ShelfCheckView(session: session)
             }
             .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
-            .alert("Tips for good shelf photos", isPresented: $showTips) {
+            .alert("Tips for good photos", isPresented: $showTips) {
                 Button("Got it", role: .cancel) {}
             } message: {
-                Text("Stand about an arm's length away and photograph half a shelf at a time. Avoid glare from shop lights, and hold the phone square to the shelf. For a single CD, a photo of the cover or the barcode works too.")
+                Text("Stand about an arm's length away and photograph half a shelf at a time. Avoid glare from shop lights, and hold the phone square to the shelf. For a single CD, a photo of the cover or the barcode works too. Checking a listing? Screenshot it and zoom in so each cover is clear. Several screenshots can go in one check.")
             }
         }
     }
@@ -150,7 +150,7 @@ struct CheckView: View {
     private var welcomeCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Welcome to Christine's Crate").font(.title3.bold())
-            Label("**Check a shelf** in a shop to see what you have, what's on your wantlist, and picks for you. Works without signal.",
+            Label("**Check a photo** of a shelf, a crate or an online listing to see what you have, what's on your wantlist, and picks for you. Shop photos work without signal.",
                   systemImage: "camera.viewfinder")
             Label("**Scan barcodes** for a quick yes or no, one item at a time.", systemImage: "barcode.viewfinder")
             Label("**Add** a single record or a whole haul to your Discogs at home.", systemImage: "plus.square.on.square")
@@ -378,9 +378,14 @@ final class ShelfSession: Identifiable, Hashable {
     }
 
     var summaryLine: String {
-        if !begun, let savedSummary { return savedSummary }
+        if !begun, let savedSummary {
+            // Checks saved before the wording changed: "Read 26 spines · 5 you have · 6 picks for you".
+            return savedSummary
+                .replacingOccurrences(of: #"^Read (\d+) spines? · "#, with: "$1 found · ", options: .regularExpression)
+                .replacingOccurrences(of: #" for you$"#, with: "", options: .regularExpression)
+        }
         if showsSingleItem, let v = verdict { return DisplayName.clean(v.title) }
-        return "Read \(spines.count) spines · \(alreadyHaveAlbums.count) you have · \(worthALook.count) pick\(worthALook.count == 1 ? "" : "s") for you"
+        return "\(spines.count) found · \(alreadyHaveAlbums.count) you have · \(worthALook.count) pick\(worthALook.count == 1 ? "" : "s")"
     }
 
     // Derived lists for the UI.
@@ -396,12 +401,12 @@ final class ShelfSession: Identifiable, Hashable {
         findings.filter { $0.ownership == .notOwned && $0.isWorthALook }
             .sorted { ($0.claudeReason != nil ? 1 : 0, $0.score) > ($1.claudeReason != nil ? 1 : 0, $1.score) }
     }
-    var alreadyHave: [(text: String, items: [DiscogsItem], otherPressing: Bool)] {
-        spines.filter { !$0.owned.isEmpty }.map { ($0.text, $0.owned, false) }
+    var alreadyHave: [(text: String, items: [DiscogsItem], otherPressing: Bool, spine: Int)] {
+        spines.filter { !$0.owned.isEmpty }.map { ($0.text, $0.owned, false, $0.id) }
             + findings.compactMap { f in
                 switch f.ownership {
-                case .ownExact(let items): return (f.spineText, items, false)
-                case .ownAlbum(let items): return (f.spineText, items, true)
+                case .ownExact(let items): return (f.spineText, items, false, f.id)
+                case .ownAlbum(let items): return (f.spineText, items, true, f.id)
                 default: return nil
                 }
             }
@@ -419,17 +424,28 @@ final class ShelfSession: Identifiable, Hashable {
         guard let shelf = shelfFormat else { return nil }
         let owned = Set(items.map { CrateStats.format(of: $0.formats) })
         guard !owned.contains(shelf), let first = owned.sorted().first, first != "Other" else { return nil }
-        return "You have it on \(owned.sorted().joined(separator: " and ")), not \(shelf)"
+        return "You have it on \(owned.sorted().map(Self.formatWord).joined(separator: " and ")), not \(Self.formatWord(shelf))"
     }
 
+    /// Which photo a read came from (only worth saying when there's more than one), and where
+    /// in it Gemini saw the item.
+    func location(ofSpine id: Int) -> (photo: Int, box: Box?)? {
+        guard photos.count > 1, let seen = spines.first(where: { $0.id == id })?.seen else { return nil }
+        guard let i = photos.firstIndex(where: { seenByPhoto[$0.id]?.contains(seen) == true }) else { return nil }
+        return (i, seen.box)
+    }
+
+    /// "CD" and "DVD" stay capitals; "vinyl" and "cassette" read as ordinary words.
+    static func formatWord(_ f: String) -> String { f.count <= 3 ? f : f.lowercased() }
+
     /// `alreadyHave` split into one entry per album (artist and title), first sighting first.
-    var alreadyHaveAlbums: [(text: String, items: [DiscogsItem], otherPressing: Bool)] {
+    var alreadyHaveAlbums: [(text: String, items: [DiscogsItem], otherPressing: Bool, spine: Int)] {
         var order: [String] = []
-        var groups: [String: (text: String, items: [DiscogsItem], otherPressing: Bool)] = [:]
+        var groups: [String: (text: String, items: [DiscogsItem], otherPressing: Bool, spine: Int)] = [:]
         for h in alreadyHave {
             for item in h.items {
                 let key = (item.artist + "|" + item.title).lowercased()
-                if groups[key] == nil { order.append(key); groups[key] = (h.text, [], h.otherPressing) }
+                if groups[key] == nil { order.append(key); groups[key] = (h.text, [], h.otherPressing, h.spine) }
                 if !groups[key]!.items.contains(item) { groups[key]!.items.append(item) }
             }
         }
@@ -614,7 +630,7 @@ struct ShelfCheckView: View {
                             .accessibilityLabel("Open photo \(i + 1)")
                         }
                         Button { showCamera = true } label: {
-                            VStack { Image(systemName: "plus.viewfinder").font(.title2); Text("More of\nthis shelf").font(.caption2) }
+                            VStack { Image(systemName: "plus.viewfinder").font(.title2); Text("Add a\nphoto").font(.caption2) }
                                 .frame(width: 90, height: 90)
                                 .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
                         }
@@ -656,13 +672,13 @@ struct ShelfCheckView: View {
                 } footer: {
                     Text(v.source == .library
                          ? "Matched your collection on the phone. Tap for details."
-                         : "Tap to add it to the collection or wantlist. Photographing a whole shelf? Tap \"More of this shelf\".")
+                         : "Tap to add it to the collection or wantlist. Checking more than one? Tap \"Add a photo\".")
                 }
             } else {
                 shelfSections
             }
         }
-        .navigationTitle(session.showsSingleItem ? "Check" : "Shelf")
+        .navigationTitle("Check")
         .navigationBarTitleDisplayMode(.inline)
         // The home screen hides its bar for the banner; this screen needs one so the list scrolls
         // under a proper top edge rather than behind the floating back button.
@@ -699,13 +715,15 @@ struct ShelfCheckView: View {
             Section {
                 ForEach(Array(session.wanted.enumerated()), id: \.offset) { _, entry in
                     let (spine, finding, items) = entry
+                    let spineId = spine?.id ?? finding?.id
                     FindingRow(title: items.first?.displayTitle ?? finding?.release?.displayTitle ?? finding?.spineText ?? "",
                                thumb: (finding?.release?.thumbURL) ?? items.first?.thumb.flatMap(URL.init(string:)),
                                badge: .wanted, badgeText: "On your wantlist!",
                                lines: [CopiesLine.text(items)],
-                               read: spine?.text ?? finding?.spineText ?? "") {
-                        openRelease = ReleaseRef(releaseId: finding?.release?.id ?? items[0].releaseId)
-                    }
+                               read: spine?.text ?? finding?.spineText ?? "",
+                               photo: spineId.flatMap { session.location(ofSpine: $0) },
+                               onPhoto: show,
+                               onTap: { openRelease = ReleaseRef(releaseId: finding?.release?.id ?? items[0].releaseId) })
                     .modifier(WantedGlow())
                 }
             } header: { Label("On your wantlist", systemImage: "star.fill").foregroundStyle(Theme.wanted) }
@@ -716,22 +734,26 @@ struct ShelfCheckView: View {
                 Text(session.phase == .done ? "Nothing here jumped out this time." : "Looking…")
                     .foregroundStyle(.secondary)
             }
+            // The section says these are picks, so rows skip the badge unless it adds something.
             ForEach(session.worthALook) { f in
                 FindingRow(title: f.release?.displayTitle ?? f.spineText, thumb: f.release?.thumbURL,
-                           badge: .pick,
-                           badgeText: f.claudeReason != nil ? "Picked for you" : (f.collectible && f.reasons.count == 1 ? "Collectors want this" : "Pick for you"),
-                           lines: (f.claudeReason.map { [$0] } ?? []) + f.reasons,
-                           read: f.spineText) {
-                    if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) }
-                }
+                           badge: f.collectible && f.reasons.count == 1 ? .pick : nil,
+                           badgeText: "Collectors want this",
+                           detail: f.release?.pressingLine,
+                           lines: Array(((f.claudeReason.map { [$0] } ?? []) + f.reasons).prefix(2)),
+                           read: f.spineText,
+                           photo: session.location(ofSpine: f.id),
+                           onPhoto: show,
+                           onTap: { if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } })
             }
             // Taste matched on the artist, but Discogs couldn't say which album: tap to fix.
             ForEach(session.artistHints) { f in
                 FindingRow(title: SpineFix.clean(f.spineText), thumb: nil,
                            badge: .unknown, badgeText: "Artist you collect · album unclear",
-                           lines: Array(f.reasons.prefix(1)), read: f.spineText) {
-                    fixing = SpineFix(text: f.spineText)
-                }
+                           lines: Array(f.reasons.prefix(1)),
+                           photo: session.location(ofSpine: f.id),
+                           onPhoto: show,
+                           onTap: { fixing = SpineFix(text: f.spineText) })
             }
             claudeButton
         } header: {
@@ -740,33 +762,40 @@ struct ShelfCheckView: View {
 
         Section {
             DisclosureGroup("You have these (\(session.alreadyHaveAlbums.count))", isExpanded: $showHave) {
-                // One row per album: a spine read can match more than one (two spines read as one line).
+                // One row per album: a read can match more than one (two spines read as one line).
                 ForEach(Array(session.alreadyHaveAlbums.enumerated()), id: \.offset) { i, h in
                     OwnedRow(items: h.items, otherPressing: h.otherPressing,
                              formatNote: session.otherFormatNote(h.items),
-                             expanded: expandedOwned.contains(i)) {
+                             read: h.text,
+                             photo: session.location(ofSpine: h.spine),
+                             expanded: expandedOwned.contains(i),
+                             onPhoto: show) {
                         if expandedOwned.contains(i) { expandedOwned.remove(i) } else { expandedOwned.insert(i) }
                     }
                 }
             }
-            DisclosureGroup("Other spines spotted (\(session.others.count))", isExpanded: $showOthers) {
+            DisclosureGroup(session.others.count == 1 ? "Also in the photo (1)" : "Also in the photos (\(session.others.count))",
+                            isExpanded: $showOthers) {
                 ForEach(session.others) { f in
-                    Button {
-                        if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } else { fixing = SpineFix(text: f.spineText) }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(f.release?.displayTitle ?? SpineFix.clean(f.spineText)).font(.subheadline)
-                            if f.release == nil {
-                                Text("Couldn't tell what this is · tap to fix").font(.caption2).foregroundStyle(.tertiary)
-                            }
-                        }
-                    }
-                    .foregroundStyle(.primary)
+                    FindingRow(title: f.release?.displayTitle ?? SpineFix.clean(f.spineText), thumb: f.release?.thumbURL,
+                               detail: f.release?.pressingLine,
+                               lines: f.release == nil ? ["Not sure what this is. Tap to name it."] : [],
+                               read: f.release == nil ? "" : f.spineText,
+                               photo: session.location(ofSpine: f.id),
+                               onPhoto: show,
+                               onTap: {
+                                   if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } else { fixing = SpineFix(text: f.spineText) }
+                               })
                 }
             }
         } footer: {
-            Text("Missed one? Try a closer angle, or scan its barcode.")
+            Text("Missed one? Add a closer photo.")
         }
+    }
+
+    /// Opens the photo a row came from, with the item outlined.
+    private func show(_ spot: (photo: Int, box: Box?)) {
+        viewing = PhotoViewerRequest(images: session.photos.map(\.image), start: spot.photo, highlight: spot.box)
     }
 
     @ViewBuilder private var statusView: some View {
@@ -774,10 +803,10 @@ struct ShelfCheckView: View {
         let readCount = session.spines.count
         switch session.phase {
         case .reading(let p):
-            ProgressView(value: p) { Text("Reading spines…").font(.subheadline) }
+            ProgressView(value: p) { Text(session.photos.count > 1 ? "Reading \(session.photos.count) photos…" : "Reading the photo…").font(.subheadline) }
         case let .lookingUp(done, total):
             ProgressView(value: Double(done), total: Double(max(total, 1))) {
-                Text("Read \(readCount) spines · \(have) you have · checking the rest (\(done)/\(total))")
+                Text("\(readCount) found · \(have) you have · looking up the rest (\(done) of \(total))")
                     .font(.subheadline)
             }
         case .done:
@@ -802,7 +831,7 @@ struct ShelfCheckView: View {
                     .font(.caption)
                     + Text(cost > 0 ? String(format: "  Cost: $%.4f", cost) : "").font(.caption2).foregroundColor(.secondary)
             case .failed:
-                Text("\(who) couldn't help with this shelf.").font(.caption).foregroundStyle(.secondary)
+                Text("No extra picks from \(who) this time.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -824,64 +853,121 @@ private struct OwnedRow: View {
     let items: [DiscogsItem]
     let otherPressing: Bool
     var formatNote: String? = nil
+    var read: String = ""
+    var photo: (photo: Int, box: Box?)? = nil
     let expanded: Bool
+    var onPhoto: ((photo: Int, box: Box?)) -> Void = { _ in }
     var onTap: () -> Void
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(alignment: .top, spacing: 12) {
-                CoverImage(url: items[0].thumb.flatMap(URL.init(string:)), title: items[0].displayTitle, size: 44)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(items[0].displayTitle).font(.subheadline)
-                    OwnershipBadge(style: otherPressing || formatNote != nil ? .ownAlbum : .owned,
-                                   text: formatNote ?? (otherPressing ? "Have it, different pressing" : "In collection"))
-                    Text(CopiesLine.text(items)).jCard()
-                    if expanded && items.count > 1 {
-                        ForEach(items, id: \.id) { Text("• " + $0.shortDescription).font(.caption2).foregroundStyle(.secondary) }
+        HStack(alignment: .top, spacing: 8) {
+            Button(action: onTap) {
+                HStack(alignment: .top, spacing: 12) {
+                    CoverImage(url: items[0].thumb.flatMap(URL.init(string:)), title: items[0].displayTitle, size: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(items[0].displayTitle).font(.subheadline)
+                        OwnershipBadge(style: otherPressing || formatNote != nil ? .ownAlbum : .owned,
+                                       text: formatNote ?? (otherPressing ? "You have it, another pressing" : "You have it"))
+                        Text(CopiesLine.text(items)).jCard()
+                        ReadAs(read: read, title: items[0].displayTitle)
+                        if expanded && items.count > 1 {
+                            ForEach(items, id: \.id) { Text("• " + $0.shortDescription).font(.caption2).foregroundStyle(.secondary) }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if items.count > 1 {
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 0)
-                if items.count > 1 {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption).foregroundStyle(.tertiary)
-                }
             }
+            .foregroundStyle(.primary)
+            if let photo { PhotoTag(index: photo.photo) { onPhoto(photo) } }
         }
-        .foregroundStyle(.primary)
     }
 }
 
+/// One record in the results: cover, name, an optional badge, the pressing, up to two reasons.
 private struct FindingRow: View {
     let title: String
     let thumb: URL?
-    let badge: OwnershipBadge.Style
-    let badgeText: String
-    let lines: [String]
-    let read: String
+    var badge: OwnershipBadge.Style? = nil
+    var badgeText: String = ""
+    /// "VINYL · 1980 · EPC 83468", to hold against the sleeve.
+    var detail: String? = nil
+    var lines: [String] = []
+    /// What was read off the photo; shown only when it says something the title doesn't.
+    var read: String = ""
+    var photo: (photo: Int, box: Box?)? = nil
+    var onPhoto: ((photo: Int, box: Box?)) -> Void = { _ in }
     var onTap: () -> Void
-    @State private var showRead = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 8) {
             Button(action: onTap) {
                 HStack(alignment: .top, spacing: 12) {
                     CoverImage(url: thumb, title: title)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title).font(.subheadline.bold()).lineLimit(2)
-                        OwnershipBadge(style: badge, text: badgeText)
+                        if let badge { OwnershipBadge(style: badge, text: badgeText) }
+                        if let detail, !detail.isEmpty { Text(detail).jCard() }
                         ForEach(lines.filter { !$0.isEmpty }, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-                        if showRead { Text("The phone read: “\(read)”").font(.caption2).foregroundStyle(.tertiary) }
+                        ReadAs(read: read, title: title)
                     }
                     Spacer(minLength: 0)
                 }
+                .contentShape(Rectangle())
             }
             .foregroundStyle(.primary)
-            // What the phone actually read, tucked away unless she wants it.
-            Button { showRead.toggle() } label: {
-                Image(systemName: showRead ? "info.circle.fill" : "info.circle").foregroundStyle(.tertiary)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Show what the phone read")
+            if let photo { PhotoTag(index: photo.photo) { onPhoto(photo) } }
         }
+    }
+}
+
+/// "Read as: “…”", only when the read has words the matched title doesn't: that's when a wrong
+/// match can be spotted, and otherwise it's noise.
+private struct ReadAs: View {
+    let read: String
+    let title: String
+
+    var body: some View {
+        if Self.differs(read, from: title) {
+            Text("Read as: “\(read)”").font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+        }
+    }
+
+    static func differs(_ read: String, from title: String) -> Bool {
+        func words(_ s: String) -> Set<String> {
+            Set(s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+                .split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count >= 2 })
+        }
+        let r = words(read)
+        return !r.isEmpty && !r.isSubset(of: words(title))
+    }
+}
+
+/// "Photo 2": which photo (or listing screenshot) a record is in. Tap to see it outlined.
+private struct PhotoTag: View {
+    let index: Int
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Photo \(index + 1)", systemImage: "photo")
+                .labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.medium))
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(.background.secondary, in: Capsule())
+        }
+        .buttonStyle(.borderless)
+        .frame(minHeight: 44)
+        .accessibilityLabel("Show it in photo \(index + 1)")
+    }
+}
+
+extension Candidate {
+    /// "Vinyl · 1980 · EPC 83468".
+    var pressingLine: String {
+        [formats.first ?? "", year, catnos.first ?? ""].filter { !$0.isEmpty && $0 != "0" }.joined(separator: " · ")
     }
 }
 
@@ -915,8 +1001,8 @@ struct VerdictCard: View {
 
     static func describe(_ o: Ownership) -> (OwnershipBadge.Style, String, String) {
         switch o {
-        case .ownExact(let items): (.owned, "You have this", items.map(\.shortDescription).joined(separator: "; "))
-        case .ownAlbum(let items): (.ownAlbum, "You have this album, another pressing",
+        case .ownExact(let items): (.owned, "You have it", items.map(\.shortDescription).joined(separator: "; "))
+        case .ownAlbum(let items): (.ownAlbum, "You have it, another pressing",
                                     "Yours: " + items.map(\.shortDescription).joined(separator: "; "))
         case .wanted: (.wanted, "On your wantlist!", "")
         case .notOwned: (.notOwned, "Not in your collection", "")
@@ -1050,10 +1136,10 @@ private struct ScanRow: View {
                 Text("Checking \(scan.code)…").foregroundStyle(.secondary)
             case .notOnDiscogs:
                 Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
-                Text("\(scan.code) isn't on Discogs.").font(.subheadline)
+                Text("\(scan.code) isn't on Discogs. Try a photo of the cover.").font(.subheadline)
             case .failed(let message):
                 Image(systemName: "wifi.exclamationmark").foregroundStyle(.red)
-                Text("\(message) Shelf photos work offline.").font(.caption)
+                Text("\(message) Photos work offline.").font(.caption)
             case let .done(ownership, candidates):
                 Button { onOpen(candidates) } label: {
                     HStack(spacing: 12) {
@@ -1063,10 +1149,10 @@ private struct ScanRow: View {
                             Text(candidates[0].displayTitle).font(.subheadline).lineLimit(2)
                             switch ownership {
                             case .ownExact(let items):
-                                OwnershipBadge(style: .owned, text: "Already have it")
+                                OwnershipBadge(style: .owned, text: "You have it")
                                 Text(items.map(\.shortDescription).joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
                             case .ownAlbum(let items):
-                                OwnershipBadge(style: .ownAlbum, text: "Have this album, different pressing")
+                                OwnershipBadge(style: .ownAlbum, text: "You have it, another pressing")
                                 Text("Yours: " + items.map(\.shortDescription).joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
                             case .wanted:
                                 OwnershipBadge(style: .wanted, text: "On your wantlist!")

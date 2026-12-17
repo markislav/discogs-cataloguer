@@ -237,6 +237,14 @@ public struct LibraryIndex: Sendable {
             let distinctive = p.title.filter { !Text.generic.contains($0) }
             let strongTitle = distinctive.count >= 2 && distinctive.joined().count >= 9
             guard artistHit >= 0.5 || (strongTitle && titleHit == 1) else { continue }
+            // A short self-titled album ("Train – Train") matches any text with that one word in it,
+            // like a tracklist's "Love Train". Ask for the name twice, or nothing else on the line.
+            if !strongTitle, !p.artist.isEmpty, Set(p.artist) == Set(p.title) {
+                let name = Set(p.title)
+                let hits = spine.filter { name.contains($0) }.count
+                let others = spine.filter { !name.contains($0) && !Text.stopwords.contains($0) }
+                guard hits >= 2 * name.count || others.isEmpty else { continue }
+            }
             scored.append((p.item, titleHit * 0.6 + artistHit * 0.4))
         }
         // Prefer collection over wantlist at equal score, then by release id for stability.
@@ -277,6 +285,9 @@ public struct LibraryIndex: Sendable {
         let seenWords = seen.map { Set(Text.tokens($0.artist + " " + $0.title, dropStopwords: true)) }
         for r in ocr where !r.matches.isEmpty {
             let words = Text.tokens(r.text, dropStopwords: true)
+            // Gemini already listed what's in the photo; a lone word the phone picked up (a track
+            // title, a sticker) is more likely noise than a missed record.
+            guard words.count >= 2 else { continue }
             let sameSpine = seenWords.contains { sw in
                 !words.isEmpty && Double(words.filter { sw.contains($0) }.count) / Double(words.count) >= 0.5
             }
