@@ -209,6 +209,9 @@ final class ListingMatchTests: XCTestCase {
         XCTAssertTrue(Recommender.plausible(c("The Seekers - The Seekers' Greatest Hits"), seen: SeenItem(artist: "The Seekers", title: "Greatest Hits")))
         XCTAssertTrue(Recommender.plausible(c("Various - Twenty Golden Oldies"), seen: SeenItem(artist: "", title: "Twenty Golden Oldies")))
         XCTAssertTrue(Recommender.plausible(c("Pat Boone - Look Ahead"), seen: SeenItem(artist: "Pat Boone", title: "Look Ahead")))
+        XCTAssertTrue(Recommender.plausible(c("Marty Gold - Moog Plays The Beatles"), seen: SeenItem(artist: "", title: "Moog Plays The Beatles")))
+        XCTAssertFalse(Recommender.plausible(c("Mitch Miller & The Gang - Christmas Sing-Along With Mitch"),
+                                             seen: SeenItem(artist: "Mitch Miller", title: "Sing Along With Mitch")))
         XCTAssertTrue(Recommender.plausible(c("Bill Haley And His Comets - Bill Haley's Greatest Hits!"), seen: SeenItem(artist: "Bill Haley", title: "Greatest Hits")))
     }
 
@@ -218,5 +221,16 @@ final class ListingMatchTests: XCTestCase {
         let index = LibraryIndex([seekers])
         let ocr = [SpineResult(id: 0, text: "FRANKI FRANKIE Rowhide LAINE dusty WORLD OF OUR OWN FLL NEVER FIND", matches: [seekers])]
         XCTAssertTrue(index.checkSeen([SeenItem(artist: "Frankie Laine", title: "Golden Highlights")], ocr: ocr).allSatisfy { $0.matches.isEmpty })
+    }
+}
+
+final class SeenArtistTasteTests: XCTestCase {
+    func testTitleNamingAnArtistIsNotThatArtist() {
+        let beatles = DiscogsItem(kind: .collection, releaseId: 1, masterId: nil, artist: "The Beatles", title: "Abbey Road",
+                                  year: 1969, formats: ["Vinyl"], catnos: [], thumb: nil)
+        let profile = TasteProfile([beatles])
+        var f = ShelfFinding(id: 0, spineText: "Moog Plays The Beatles")
+        Recommender.score(&f, profile: profile, seenArtist: "")
+        XCTAssertTrue(f.reasons.isEmpty)
     }
 }

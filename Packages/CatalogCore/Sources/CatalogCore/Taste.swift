@@ -150,12 +150,14 @@ public enum Recommender {
     public static let threshold: Double = 25
 
     /// Scores a spine she doesn't own. `release` is the Discogs match, if one was looked up.
-    public static func score(_ f: inout ShelfFinding, profile: TasteProfile) {
+    /// `seenArtist`: the artist Gemini read off the cover ("" when none was printed), so a title
+    /// like "Moog Plays The Beatles" isn't taken for a Beatles record.
+    public static func score(_ f: inout ShelfFinding, profile: TasteProfile, seenArtist: String? = nil) {
         var score = 0.0
         var reasons: [String] = []
         // With a Discogs match, only its artist counts: "Moog Plays The Beatles" by Marty Gold
         // isn't a Beatles record.
-        let artistText = f.release?.title.components(separatedBy: " - ").first ?? f.spineText
+        let artistText = f.release?.title.components(separatedBy: " - ").first ?? seenArtist ?? f.spineText
 
         if let a = profile.knownArtist(in: artistText) {
             if a.owned > 0 {
@@ -256,7 +258,10 @@ public enum Recommender {
         if compilation {
             // No artist on the cover ("Swinging Stars", "Top Of The Pops"): a compilation, not a
             // band's album that happens to share the name.
-            artistOK = resultIsCompilation || Text.coverage(resultArtist, in: title) == 1
+            // A long, specific title all on the cover ("Moog Plays The Beatles") is still that record.
+            let specific = Set(resultTitle.filter { !Text.stopwords.contains($0) && !Text.generic.contains($0) && $0.count >= 3 })
+            artistOK = resultIsCompilation || Text.coverage(resultArtist, in: title) >= 0.5
+                || (specific.count >= 3 && specific.isSubset(of: Set(title)))
         } else {
             artistOK = Text.coverage(artist, in: all) >= need
                 || (!romanArtist.isEmpty && Text.coverage(romanArtist, in: all) >= need)
@@ -271,7 +276,16 @@ public enum Recommender {
         }
         let covered = distinctive.filter { w in printed.contains(w) || printed.contains { $0.count >= 5 && Text.editDistance($0, w) <= 1 } }.count
         let reverseOK = distinctive.isEmpty || title.isEmpty || covered * 2 > distinctive.count
-        return artistOK && titleOK && reverseOK
+        // Words that make it a different record when they're not on the cover.
+        let telling: Set<String> = ["christmas", "live", "remix", "remixes", "instrumental", "karaoke", "acoustic", "unplugged"]
+        let tellingOK = resultTitle.allSatisfy { !telling.contains($0) || printed.contains($0) }
+        return artistOK && titleOK && reverseOK && tellingOK
+    }
+
+    static func isAlbum(_ c: Candidate) -> Bool {
+        let f = c.formats.map { $0.lowercased() }
+        return f.contains("lp") || f.contains("album") || f.contains("cd") || f.contains("cassette")
+            || !(f.contains("7\"") || f.contains("single") || f.contains("45 rpm"))
     }
 
     /// Discogs searches for an item Gemini read. With the format known (a CD on the shelf), each
@@ -342,7 +356,7 @@ public actor ShelfAdvisor {
         }.map(\.element)
         var findings = kept.map { s -> ShelfFinding in
             var f = ShelfFinding(id: s.id, spineText: s.text)
-            Recommender.score(&f, profile: profile)
+            Recommender.score(&f, profile: profile, seenArtist: s.seen?.artist)
             return f
         }
         onUpdate(findings)
@@ -364,14 +378,16 @@ public actor ShelfAdvisor {
                     var query = params
                     query["per_page"] = "5"
                     guard let hits = try? await discogs.searchCandidates(query) else { break }
-                    if let hit = hits.first(where: { Recommender.plausible($0, seen: seen) }) {
+                    // A cover in a photo is far more often the album than a 7" single of its title song.
+                    let fits = hits.filter { Recommender.plausible($0, seen: seen) }
+                    if let hit = fits.first(where: Recommender.isAlbum) ?? fits.first {
                         findings[i].release = hit
                         findings[i].ownership = index.ownership(of: [hit])
                         break
                     }
                     if Task.isCancelled { break }
                 }
-                Recommender.score(&findings[i], profile: profile)
+                Recommender.score(&findings[i], profile: profile, seenArtist: seen.artist)
                 onUpdate(findings)
                 continue
             }
