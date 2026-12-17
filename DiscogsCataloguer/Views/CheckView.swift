@@ -544,6 +544,7 @@ final class ShelfSession: Identifiable, Hashable {
         let previousPicks = Dictionary(uniqueKeysWithValues: findings.compactMap { f in f.claudeReason.map { (f.spineText, $0) } })
         let advisor = ShelfAdvisor(discogs: settings.discogs(), index: store.index, profile: store.profile)
         let spines = self.spines
+        let named = Set(spines.filter { $0.seen != nil }.map(\.id))
         adviceTask = Task {
             let final = await advisor.advise(spines) { updated in
                 Task { @MainActor in
@@ -551,7 +552,9 @@ final class ShelfSession: Identifiable, Hashable {
                     for i in merged.indices { merged[i].claudeReason = previousPicks[merged[i].spineText] }
                     self.findings = merged
                     let looked = updated.filter(\.lookedUp).count
-                    let planned = min(40, updated.filter { $0.spineText.filter(\.isLetter).count >= 6 }.count)
+                    // Everything Gemini named is looked up; the phone's own scraps are capped at 40.
+                    let planned = updated.filter { named.contains($0.id) }.count
+                        + min(40, updated.filter { !named.contains($0.id) && $0.spineText.filter(\.isLetter).count >= 6 }.count)
                     self.phase = looked >= planned ? .done : .lookingUp(done: looked, of: planned)
                 }
             }
@@ -789,9 +792,9 @@ struct ShelfCheckView: View {
             DisclosureGroup(session.others.count == 1 ? "Also in the photo (1)" : "Also in the photos (\(session.others.count))",
                             isExpanded: $showOthers) {
                 ForEach(session.others) { f in
-                    FindingRow(title: f.release?.displayTitle ?? SpineFix.clean(f.spineText), thumb: f.release?.thumbURL,
+                    FindingRow(title: f.release?.displayTitle ?? Self.readable(SpineFix.clean(f.spineText)), thumb: f.release?.thumbURL,
                                detail: f.release?.pressingLine,
-                               lines: f.release == nil ? ["Not sure what this is. Tap to name it."] : [],
+                               lines: f.release == nil ? [unmatchedNote(f)] : [],
                                price: prices.line(for: f.release?.id),
                                read: f.release == nil ? "" : f.spineText,
                                photo: session.location(ofSpine: f.id),
@@ -804,6 +807,20 @@ struct ShelfCheckView: View {
         } footer: {
             Text("Missed one? Add a closer photo.")
         }
+    }
+
+    /// Why a row has no Discogs match yet. Gemini usually knows exactly what a record is; it's
+    /// only "not sure" when the phone's own scraps were all there was.
+    private func unmatchedNote(_ f: ShelfFinding) -> String {
+        let named = session.spines.first { $0.id == f.id }?.seen != nil
+        if !f.lookedUp && session.phase != .done { return "Looking it up on Discogs…" }
+        return named ? "Not found on Discogs. Tap to search." : "Not sure what this is. Tap to name it."
+    }
+
+    /// "PAUL ANKA LONELY BOY" → "Paul Anka Lonely Boy", as printed on loud covers.
+    static func readable(_ text: String) -> String {
+        let letters = text.filter(\.isLetter)
+        return !letters.isEmpty && letters == letters.uppercased() ? text.capitalized : text
     }
 
     /// Opens the photo a row came from, with the item outlined.

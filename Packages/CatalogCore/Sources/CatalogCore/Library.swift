@@ -237,6 +237,19 @@ public struct LibraryIndex: Sendable {
             let distinctive = p.title.filter { !Text.generic.contains($0) }
             let strongTitle = distinctive.count >= 2 && distinctive.joined().count >= 9
             guard artistHit >= 0.5 || (strongTitle && titleHit == 1) else { continue }
+            // With no artist on the line, the line has to be the title: a long title like "Let's
+            // Dance" turns up inside other covers' text ("Let's Dance To The 30's And 40's", a
+            // tracklist) far too often. Catalogue numbers and other short scraps don't count.
+            if artistHit < 0.5 {
+                let titleWords = Set(p.title)
+                // Short scraps ("AML", "EMI") are usually a label or catalogue prefix; short real words
+                // ("For", "To") still count, so "For The Good Times" isn't "Good Times".
+                let extra = spine.filter { w in
+                    !titleWords.contains(w) && !Text.stopwords.contains(w) && !w.contains(where: \.isNumber)
+                        && (w.count > 3 || Text.generic.contains(w))
+                }
+                guard extra.isEmpty else { continue }
+            }
             // A short self-titled album ("Train – Train") matches any text with that one word in it,
             // like a tracklist's "Love Train". Ask for the name twice, or nothing else on the line.
             if !strongTitle, !p.artist.isEmpty, Set(p.artist) == Set(p.title) {

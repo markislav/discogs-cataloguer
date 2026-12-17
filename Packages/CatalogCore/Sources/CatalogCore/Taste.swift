@@ -76,13 +76,19 @@ public struct TasteProfile: Sendable {
     }
 
     /// An artist she owns (or wants) whose whole name appears in the text.
+    static let placeholderArtists: Set<String> = ["unknown artist", "various", "various artists", "unknown", "no artist"]
+
     public func knownArtist(in text: String) -> (name: String, owned: Int, wanted: Int)? {
         let spine = Text.tokens(text, dropStopwords: false)
         guard !spine.isEmpty else { return nil }
+        let words = Set(spine)
         for a in artists {
-            // Very short names ("Yes", "Low", "X") match too much stray text.
+            // Very short names ("Yes", "Low", "X") match too much stray text, and placeholders
+            // ("Unknown Artist", "Various") aren't a taste.
             guard a.tokens.joined().count >= 5 || a.tokens.count >= 2 else { continue }
-            if Text.coverage(a.tokens, in: spine) == 1 { return (a.name, a.owned, a.wanted) }
+            guard !Self.placeholderArtists.contains(a.tokens.joined(separator: " ")) else { continue }
+            // Whole words only: near-misses gave "Sing" → Sting, "Busters" → Guster, "Price" → Prince.
+            if a.tokens.allSatisfy(words.contains) { return (a.name, a.owned, a.wanted) }
         }
         return nil
     }
@@ -147,9 +153,11 @@ public enum Recommender {
     public static func score(_ f: inout ShelfFinding, profile: TasteProfile) {
         var score = 0.0
         var reasons: [String] = []
+        // With a Discogs match, only its artist counts: "Moog Plays The Beatles" by Marty Gold
+        // isn't a Beatles record.
         let artistText = f.release?.title.components(separatedBy: " - ").first ?? f.spineText
 
-        if let a = profile.knownArtist(in: artistText) ?? profile.knownArtist(in: f.spineText) {
+        if let a = profile.knownArtist(in: artistText) {
             if a.owned > 0 {
                 score += min(45, 20 + 5 * Double(a.owned))
                 reasons.append("You have \(a.owned) \(a.owned == 1 ? "release" : "releases") by \(a.name)")
@@ -323,14 +331,16 @@ public actor ShelfAdvisor {
         let order = findings.indices
             .filter { seenBy[findings[$0].id] != nil || Text.tokens(findings[$0].spineText, dropStopwords: true).joined().count >= 6 }
             .sorted { findings[$0].score != findings[$1].score ? findings[$0].score > findings[$1].score : $0 < $1 }
+        // Everything Gemini named gets looked up (a listing can show 90 records, every one readable);
+        // the phone's own scraps share a smaller budget.
+        let scraps = Set(order.filter { seenBy[findings[$0].id] == nil }.prefix(maxLookups))
         var calls = 0
-        for i in order.prefix(maxLookups) {
+        for i in order where seenBy[findings[i].id] != nil || scraps.contains(i) {
             if Task.isCancelled { break }
             findings[i].lookedUp = true
             if let seen = seenBy[findings[i].id] {
                 // Gemini read it: search by what's printed, and accept only results that fit it.
-                for params in Recommender.lookupQueries(seen: seen) where calls < maxLookups * 2 {
-                    calls += 1
+                for params in Recommender.lookupQueries(seen: seen) {
                     var query = params
                     query["per_page"] = "5"
                     guard let hits = try? await discogs.searchCandidates(query) else { break }

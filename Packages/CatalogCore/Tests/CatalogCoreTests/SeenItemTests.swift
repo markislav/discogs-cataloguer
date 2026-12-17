@@ -165,3 +165,30 @@ final class SelfTitledTests: XCTestCase {
         XCTAssertFalse(index.checkSeen(seen, ocr: ocr).contains { !$0.matches.isEmpty })
     }
 }
+
+final class ListingPhotoTests: XCTestCase {
+    private func item(_ id: Int, _ artist: String, _ title: String) -> DiscogsItem {
+        DiscogsItem(kind: .collection, releaseId: id, masterId: nil, artist: artist, title: title,
+                    year: 1980, formats: ["Vinyl"], catnos: [], thumb: nil)
+    }
+
+    func testTitleInsideAnotherCoverNeedsTheArtist() {
+        let index = LibraryIndex([item(1, "David Bowie", "Let's Dance"), item(2, "Jimmy Barnes", "Good Times"),
+                                  item(3, "Amy Winehouse", "Back To Black")])
+        XCTAssertTrue(index.match(text: "The New World Theatre Let's Dance To The 30's And 40's").isEmpty)
+        XCTAssertTrue(index.match(text: "For The Good Times").isEmpty)
+        XCTAssertTrue(index.match(text: "BUY VOL TWO GET VOL ONE BACK TO BLACK MILLION SELLERS OF THE 60'S").isEmpty)
+        XCTAssertEqual(index.match(text: "David Bowie Let's Dance").map(\.releaseId), [1])
+        XCTAssertEqual(index.match(text: "LET'S DANCE AML 3029").map(\.releaseId), [1])
+    }
+
+    func testPickReasonsUseWholeArtistNames() {
+        let items = [item(1, "Sting", "Nothing Like The Sun"), item(2, "Guster", "Lost And Gone Forever"),
+                     item(3, "The Beatles", "Abbey Road"), item(4, "Unknown Artist", "Parade Of Pops")]
+        let profile = TasteProfile(items)
+        XCTAssertNil(profile.knownArtist(in: "Mitch Miller Christmas Sing-Along"))
+        XCTAssertNil(profile.knownArtist(in: "The Impressions Chart Busters"))
+        XCTAssertNil(profile.knownArtist(in: "Unknown Artist"))
+        XCTAssertEqual(profile.knownArtist(in: "The Beatles")?.name, "The Beatles")
+    }
+}
