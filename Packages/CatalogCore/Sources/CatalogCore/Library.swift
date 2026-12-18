@@ -278,11 +278,15 @@ public struct LibraryIndex: Sendable {
         var results: [SpineResult] = []
         var claimed = Set<String>()
         var sightings: [String: [(photo: Int, box: Box?)]] = [:]
+        // A long list from one photo (a shelf, a listing grid) sometimes names one record twice, with
+        // a made-up spot the second time: copies count only where a photo holds a handful of items.
+        var perPhoto: [Int: Int] = [:]
+        for n in seen.indices { perPhoto[n < photos.count ? photos[n] : 0, default: 0] += 1 }
         for (n, item) in seen.enumerated() {
             let key = (item.artist + "|" + item.title).lowercased()
             let photo = n < photos.count ? photos[n] : 0
             let earlier = sightings[key] ?? []
-            let anotherCopy = !earlier.isEmpty && earlier.allSatisfy { e in
+            let anotherCopy = !earlier.isEmpty && perPhoto[photo, default: 0] <= 8 && earlier.allSatisfy { e in
                 guard e.photo == photo, let a = e.box, let b = item.box else { return false }
                 return a.intersection(b) < 0.3 * min(a.area, b.area)
             }

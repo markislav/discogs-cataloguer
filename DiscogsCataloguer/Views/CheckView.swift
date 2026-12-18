@@ -1023,9 +1023,10 @@ extension Candidate {
     var pressingLine: String { pressingLine(confirmed: nil) }
 
     /// "Vinyl · 1987 · EPC 450290 1", or, when nothing on the item said which pressing it is,
-    /// just the format: the year and catalogue number would be one guess among many.
+    /// just the format: the year and catalogue number would be one guess among many. (The price
+    /// line names the pressing it's for.)
     func pressingLine(confirmed: Bool?) -> String {
-        if confirmed == false { return [formats.first ?? "", "pressing unknown"].filter { !$0.isEmpty }.joined(separator: " · ") }
+        if confirmed == false { return formats.first ?? "" }
         return [formats.first ?? "", year, catnos.first ?? ""].filter { !$0.isEmpty && $0 != "0" }.joined(separator: " · ")
     }
 }

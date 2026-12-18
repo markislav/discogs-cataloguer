@@ -273,16 +273,29 @@ public enum Recommender {
         // And the other way: most of the result's title must be on the cover ("The Mersey Sound" isn't
         // "Mersey Beat '62-'64 (The Sound Of Liverpool)"). Generic words and numbers don't count.
         let printed = Set(title + artist)
-        let distinctive = resultTitle.filter {
+        // A subtitle in brackets ("Actual Life (April 14 - December 17 2020)", "Gold (Greatest Hits)")
+        // is often left off the front, so it isn't held against the match.
+        let mainTitle = Text.tokens(Self.withoutBrackets(parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : c.title),
+                                    dropStopwords: false)
+        let distinctive = mainTitle.filter {
             !Text.stopwords.contains($0) && !Text.generic.contains($0) && !$0.contains(where: \.isNumber) && $0.count >= 2
                 && !["ii", "iii", "iv", "vi"].contains($0)
         }
         let covered = distinctive.filter { w in printed.contains(w) || printed.contains { $0.count >= 5 && Text.editDistance($0, w) <= 1 } }.count
-        let reverseOK = distinctive.isEmpty || title.isEmpty || covered * 2 > distinctive.count
+        // Or the cover's title is the end of a longer one, in order ("Flower Boy" of "Scum Fuck Flower Boy").
+        let printedRun = Text.tokens(seen.title.components(separatedBy: " = ").first ?? seen.title, dropStopwords: false)
+        let tail = printedRun.count >= 2 && mainTitle.count >= printedRun.count
+            && Array(mainTitle.suffix(printedRun.count)) == printedRun
+        let reverseOK = distinctive.isEmpty || title.isEmpty || covered * 2 > distinctive.count || tail
         // Words that make it a different record when they're not on the cover.
         let telling: Set<String> = ["christmas", "live", "remix", "remixes", "instrumental", "karaoke", "acoustic", "unplugged"]
         let tellingOK = resultTitle.allSatisfy { !telling.contains($0) || printed.contains($0) }
         return artistOK && titleOK && reverseOK && tellingOK
+    }
+
+    /// The title with anything in brackets taken out.
+    static func withoutBrackets(_ s: String) -> String {
+        s.replacingOccurrences(of: #"\s*[\(\[][^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
     }
 
     static func isAlbum(_ c: Candidate) -> Bool {
@@ -391,7 +404,8 @@ public actor ShelfAdvisor {
                 for params in Recommender.lookupQueries(seen: seen) {
                     var query = params
                     query["per_page"] = "5"
-                    guard let hits = try? await discogs.searchCandidates(query) else { break }
+                    // One failed search (Discogs busy) shouldn't mark the record "not found": try the next.
+                    guard let hits = try? await discogs.searchCandidates(query) else { continue }
                     // A cover in a photo is far more often the album than a 7" single of its title song.
                     let fits = hits.filter { Recommender.plausible($0, seen: seen) }
                     if let hit = fits.first(where: Recommender.isAlbum) ?? fits.first {

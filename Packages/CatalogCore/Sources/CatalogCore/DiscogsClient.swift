@@ -60,7 +60,9 @@ public struct ReleaseSummary: Identifiable, Hashable, Sendable {
 /// Discogs API client authenticated with a personal access token (Settings → Developers on discogs.com).
 public actor DiscogsClient {
     /// One budget for the whole app, however many clients are made: Discogs allows 60 a minute.
-    static let limiter = RateLimiter(capacity: 20, perSecond: 0.95)
+    // Discogs counts a rolling minute: a burst of 8 plus 0.85 a second stays under 60 in any minute,
+    // so a 50-record listing doesn't run into refusals part way.
+    static let limiter = RateLimiter(capacity: 8, perSecond: 0.85)
 
     public let token: String
     public let userAgent: String

@@ -278,3 +278,28 @@ final class TwoCopiesTests: XCTestCase {
                        "the 2015 reissue's barcode")
     }
 }
+
+/// A record shop's 48-cover listing grid.
+final class ListingGridTests: XCTestCase {
+    private func c(_ t: String) -> Candidate {
+        Candidate(id: 1, title: t, country: "", year: "", formats: ["Vinyl", "LP", "Album"], labels: [], catnos: [], identifiers: [])
+    }
+
+    func testBracketedSubtitlesAndLongerTitles() {
+        XCTAssertTrue(Recommender.plausible(c("Fred again.. - Actual Life (April 14 - December 17 2020)"),
+                                            seen: SeenItem(artist: "Fred again..", title: "actual life")))
+        XCTAssertTrue(Recommender.plausible(c("Tyler, The Creator - Scum Fuck Flower Boy"),
+                                            seen: SeenItem(artist: "Tyler, The Creator", title: "Flower Boy")))
+        XCTAssertTrue(Recommender.plausible(c("ABBA - Gold (Greatest Hits)"), seen: SeenItem(artist: "ABBA", title: "Gold")))
+        XCTAssertFalse(Recommender.plausible(c("Prince - Purple Rain"), seen: SeenItem(artist: "Prince", title: "Rain")),
+                       "a one-word ending isn't enough")
+    }
+
+    func testRepeatsInABigPhotoAreOneRecord() {
+        var seen = (0..<12).map { i in
+            SeenItem(artist: "Artist \(i)", title: "Album \(i)", box: Box(x: Double(i % 4) / 4, y: Double(i / 4) / 3, width: 0.24, height: 0.32))
+        }
+        seen.append(SeenItem(artist: "Artist 3", title: "Album 3", box: Box(x: 0.5, y: 0.66, width: 0.24, height: 0.32)))
+        XCTAssertEqual(LibraryIndex([]).checkSeen(seen, photos: Array(repeating: 0, count: seen.count), ocr: []).count, 12)
+    }
+}
