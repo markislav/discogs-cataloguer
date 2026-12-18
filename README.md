@@ -1,96 +1,115 @@
 # Christine's Crate
 
+**Point your phone at a shelf of records and know, in seconds, what you already own, what's on your wantlist and what you'd love.**
 
-*Crate* on the home screen. An iPhone app for checking shelves in record shops (offline) and cataloguing finds into Discogs. Originally "Discogs Cataloguer".
-An iPhone app that photographs a record, CD, cassette or DVD, works out the **exact Discogs
-release** (the specific pressing, not just the album), asks you a follow-up question when the
-photos aren't enough, and adds the release to your Discogs collection.
+Crate is an iPhone app for digging: op shops, record fairs, market stalls, Facebook Marketplace listings. Take a photo of a shelf, a crate, a stack or a screenshot of someone's listing, and the app reads every spine and cover. It checks each one against your Discogs collection and wantlist and picks out the records that suit your taste. When you buy something, it adds the exact pressing to Discogs for you.
 
-## In the store: "Do we have it?" (Check tab)
+It's built for one collector and her habits, and it costs nothing to run.
 
-The app keeps a copy of your Discogs collection **and wantlist** on the phone. It downloads them
-once (free, about 1 request per 100 items), refreshes them when they're more than 12 hours old, and
-updates them whenever you add something from the app.
+---
 
-- **Check a shelf (works offline for the first part).** Photograph a shelf, or several photos of
-  one shelf. The phone reads the spine text at full resolution, in overlapping strips and in three
-  orientations, then sorts every spine into:
-  - **On your wantlist**, with a buzz when one turns up;
-  - **Worth a look**: spines you don't own that match your taste, each with its reason
-    ("You have 3 releases by Portishead", "You have 4 releases on Warp Records",
-    "Your taste: Trip Hop (18% of your collection)", "Collectors want it: 900 want / 300 have");
-  - **Already have**, including "have it, different pressing";
-  - everything else it read.
-  The "worth a look" scoring uses her own collection's artists, labels, styles and genres, plus Discogs'
-  community want/have counts. Unknown spines are looked up on Discogs (free, about 40 per shelf, results
-  appear as they arrive), so that part needs signal. Artist and wantlist matches work offline.
-- **Optional Claude picks (≈0.1¢ per shelf).** A button sends a text summary of her taste and the spine
-  text (no photos) to Claude Haiku, which suggests what she'd probably like from general music
-  knowledge ("trip hop like your Portishead"). Never automatic.
-- **Scan barcodes:** a live camera scanner. Shows *Already have it*, *Have this album, different
-  pressing*, *On your wantlist!* or *Not in your collection*. Needs signal.
-- **From any result:** tap it to open the release, then **Bought it** (add to collection, with folder
-  and condition fields) or **Add to wantlist**: no switching to Discogs or the Add tab.
-- Tips: stand about an arm's length away, photograph half a shelf at a time, avoid glare. Spines the
-  phone can't read aren't listed, so a missing one isn't proof she doesn't own it.
+## What it does
 
-## Adding to the collection (Add tab): cheapest step first
+### Check: "Do I have it?"
 
-1. **Photograph** the item. The Scan screen suggests shots; a sharp barcode or back cover is usually enough.
-2. **Free pass on the phone.** Apple's Vision framework reads barcodes and printed text. The app searches
-   Discogs (free API) by barcode, then catalogue number, and scores every candidate pressing in code:
-   barcode, catalogue number, label, country, format, year and runout text.
-3. **Optional Claude read, only if step 2 finds nothing.** One Claude Haiku call transcribes the photos
-   into fields (artist, title, catalogue number, runout…), typically **about $0.001** per item. There's
-   no back-and-forth with Claude, and no Discogs data is sent to it. Switch it off, or leave the key empty,
-   and the app asks you to type the artist and title instead, so it costs nothing.
-4. **Questions chosen by code.** If several pressings still fit, the app asks the one question that
-   splits them ("Which country is printed?", "Which catalogue number?", or "Type the runout"), or you
-   just tap the matching pressing in the list.
-5. **Add.** Review the release, choose a folder and optional condition/notes fields, and it's added to
-   your Discogs collection. The cost of each item is shown at the bottom of the screen.
+Photograph a shelf, a box of CDs, a haul on the floor or a listing screenshot. Add a few photos if the shelf is long. Crate reads everything it can see and sorts it:
 
-## Setup
+- **On your wantlist.** These come first, in gold, with a buzz so you notice.
+- **Picks for you.** Records you don't own that fit your taste, each with a short reason why:
+  - *You have 8 releases by Queen*
+  - *You have 3 releases on XL Recordings*
+  - *Your taste: Trip Hop (18% of your collection)*
+  - *Collectors want it: 404 want / 395 have*
+- **You have these.** Including *You have it, another pressing* and *You have it on CD, not vinyl*.
+- **Also in the photos.** Everything else it found, each tappable.
 
-Requirements: Xcode 16+ and iOS 17+.
+Every row carries a **Photo 2** tag. Tap it and the photo opens with that record outlined in pink, so you can find it on the shelf. Drag down to close.
 
-1. Open `DiscogsCataloguer.xcodeproj`. If it won't open, run `brew install xcodegen && xcodegen`
-   in this folder to generate a new project from `project.yml`.
-2. Under Signing & Capabilities, choose your Team and change the bundle ID from `com.example.…`.
-3. Run the app on your iPhone. The camera doesn't work in the Simulator, so it opens the photo library there instead.
+Where Discogs knows it, a row also shows what copies sell for, such as *The 2017 pressing: from $20 on Discogs · 21 for sale*. That's for reference only: price never changes what counts as a pick.
+
+**Pressings, honestly.** A sticker with a catalogue number, or a barcode in view, tells Crate exactly which pressing it's looking at. A cover alone usually can't, and the app says so rather than guessing. Two copies of the same album side by side (an original and a reissue, say) are shown as two rows.
+
+### No signal? Still works
+
+The shops with the best records are often the ones with no reception. Your collection and wantlist live on the phone, so Crate tells you what you own and what you want with no signal at all. Anything that needs Discogs waits, and finishes by itself once you're back online. Past checks are kept, so you can come back to one later.
+
+### Add: bought it, now catalogue it
+
+Photograph the record: front, back, barcode, label, whatever's handy. Crate works out the **exact Discogs release**, the specific pressing and not just the album. It checks the barcode, catalogue number, label, country, format, year and runout etching.
+
+When more than one pressing still fits, it asks the one question that tells them apart, such as *Which country is printed?* or *Type the runout*, or lets you tap the right one. Then it adds it to your Discogs collection, in the folder of your choice.
+
+Brought home a whole haul? Lay it out, take one photo and add the lot in one go.
+
+### My crate
+
+Your collection as a set of stats:
+- records and copies;
+- formats, decades and top artists;
+- what you've added this year;
+- your doubles, as swap-or-sell fodder.
+
+There's also something hidden at the very bottom. Keep pulling.
+
+---
+
+## Free by design
+
+Every photo goes to the cheapest reader that can handle it:
+
+| Step | Who reads it | Cost |
+|---|---|---|
+| 1 | **Gemini Flash-Lite**, reading every photo first. Good on spines and covers, including Chinese, Japanese and Korean | Free tier (no billing set up, so it can never charge) |
+| 2 | **The iPhone itself**: Apple's on-device text recognition and barcode reading, plus Apple Intelligence on iOS 26 to tidy messy text and suggest picks | Free, private, works offline |
+| 3 | **Claude**, as an optional last resort | About a tenth of a cent a time, and off unless you add a key |
+
+Discogs itself is free. The app paces its requests to stay within Discogs' limit of 60 a minute.
+
+---
+
+## Setting it up
+
+You need a Mac with Xcode (16 or later; the iOS 26 SDK unlocks Apple Intelligence and the glass look) and an iPhone on iOS 17 or later.
+
+1. Open `DiscogsCataloguer.xcodeproj`. If it won't open, run `brew install xcodegen && xcodegen` to regenerate it from `project.yml`.
+2. In **Signing & Capabilities**, choose your team and give the app your own bundle ID.
+3. Run it on your phone. In the Simulator the camera is swapped for the photo library.
 4. In the app's **Settings** tab:
-   - Discogs: generate a personal access token at discogs.com → Settings → Developers, paste it,
-     and tap **Connect account**. Items are added to the account that owns the token.
-   - Claude (optional): paste an API key from the Claude Console, for the photo-read fallback.
+   - **Discogs.** On discogs.com go to Settings → Developers → *Generate new token*, paste the token in and tap **Connect**. Records are added to the account that owns the token.
+   - **Gemini (recommended).** Make a free key at Google AI Studio and *don't* add billing.
+   - **Claude (optional).** An API key from the Claude Console, only if you want the paid fallback.
 
-Both credentials are stored in the iOS Keychain on the device.
+Keys stay in the iPhone's Keychain and go nowhere else.
 
-## Project layout
+---
+
+## Under the hood
 
 ```
-Packages/CatalogCore/            Platform-independent logic. Unit-tested; builds on Linux too
-  Library.swift                  On-phone collection/wantlist, barcode ownership, spine matching
-  Taste.swift                    Taste profile from her collection; "worth a look" scoring; shelf lookups
-  TastePicker.swift              Optional text-only Claude pick
-  Identifier.swift               Cheapest-first flow: search, optional photo read, questions
-  Matcher.swift                  Scores candidates against the evidence; picks the next question
-  Evidence.swift                 What's known about the item; candidate and question types
-  PhotoReader.swift              Single Claude Haiku call with structured output
-  DiscogsClient.swift            Discogs API: search, releases, collection, folders, fields
-  AnthropicClient.swift          Raw-HTTP Messages API client
-DiscogsCataloguer/               SwiftUI app
-  Views/CheckView (barcode scanner + stack check), ScanView, IdentifyView, AddToCollectionSheet, …
-  Services/LibraryStore, IdentifyViewModel, ImageTools (on-device barcodes + text), Keychain, AppSettings
+Packages/CatalogCore/         The brains: plain Swift, unit-tested, builds on Linux too
+  Library.swift               Collection and wantlist on the phone; matching spines and covers to them
+  Taste.swift                 Her taste profile, the picks, and the Discogs lookups behind them
+  GeminiPhotoReader.swift     One Gemini request per photo: every item, where it sits, what's printed
+  Identifier.swift, Matcher.swift
+                              Pinning down the exact pressing, and choosing the next question
+  ItemCheck.swift, Haul.swift Single items and flat-lay hauls
+  CrateStats.swift            The numbers behind My crate
+  DiscogsClient.swift         Discogs API: search, releases, collection, wantlist, marketplace prices
+DiscogsCataloguer/            The SwiftUI app
+  Views/                      Check, Add, My crate, Settings, the photo viewer and a few surprises
+  Services/                   The library on the phone, check history, prices, Apple Intelligence
 ```
 
-Run the core tests with `cd Packages/CatalogCore && swift test`.
+Run the tests with `cd Packages/CatalogCore && swift test`. Every push to GitHub also runs the tests and builds the app.
 
-## Notes and limits
+Many of those tests come from real shop photos and real listing screenshots, mostly from mistakes it once made. "Billy Field" isn't Billy Joel. A tracklist isn't an album. *Moog Plays The Beatles* isn't a Beatles record.
 
-- **Cost:** items found from the barcode or phone-read text cost nothing. The Claude fallback sends
-  up to 6 photos at 1,280 px (roughly 1,600 tokens each) to Claude Haiku 5.5 ($0.10 per million input
-  tokens, $0.50 output): about $0.001 per item. These are estimates; the app shows the real figure.
-- **Discogs rate limit:** 60 requests per minute. The client waits and retries when it gets a 429.
-- **Accuracy trade-off:** pressings that differ only in faint hand-etched runouts may need you to type
-  the runout, or pick from the list.
-- **Distribution:** the API key lives on the phone, which is fine for personal use.
+---
+
+## Good to know
+
+- Spines too small, too shiny or too faded to read won't be listed, so a missing record isn't proof she doesn't own it. Stand about an arm's length back and photograph half a shelf at a time.
+- Obscure local pressings sometimes come back *Not found on Discogs*. The app would rather say so than guess wrong. Tap one to search by hand.
+- This is a personal app: keys live on the phone it runs on.
+
+*Record data from Discogs. Not affiliated with Discogs.*
