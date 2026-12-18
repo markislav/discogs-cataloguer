@@ -61,7 +61,9 @@ final class LibraryStore {
     /// Re-download if older than 12 hours (or never downloaded) and the account is connected.
     func syncIfStale(_ settings: AppSettings) async {
         guard settings.isConfigured, !syncing else { return }
+        // An older download is missing things the app now uses (vinyl colours): fetch it again.
         let stale = library.syncedAt.map { Date().timeIntervalSince($0) > 12 * 3600 } ?? true
+            || (library.version ?? 1) < Library.currentVersion
         if stale || library.username != settings.username { await sync(settings) }
     }
 

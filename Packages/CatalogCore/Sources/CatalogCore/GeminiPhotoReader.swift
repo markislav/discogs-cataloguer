@@ -150,11 +150,17 @@ public struct SeenItem: Sendable, Equatable, Codable {
     public var catno: String
     public var barcode: String
     public var format: String
+    /// What a sticker or the cover says about the vinyl's colour ("Translucent 'Beer Bottle' vinyl"),
+    /// or the colour of a disc seen through the sleeve. Nil or "" when nothing says.
+    public var variant: String?
     /// Where it is in the photo (Vision coordinates: 0…1, origin bottom-left), when given.
     public var box: Box?
-    public init(artist: String, title: String, catno: String = "", barcode: String = "", format: String = "", box: Box? = nil) {
-        self.artist = artist; self.title = title; self.catno = catno; self.barcode = barcode; self.format = format; self.box = box
+    public init(artist: String, title: String, catno: String = "", barcode: String = "", format: String = "",
+                variant: String? = nil, box: Box? = nil) {
+        self.artist = artist; self.title = title; self.catno = catno; self.barcode = barcode; self.format = format
+        self.variant = variant; self.box = box
     }
+    public var colour: VinylColour.Seen { VinylColour.seen(variant) }
     /// Discogs' name for the format Gemini saw ("CD", "Vinyl", "Cassette", "DVD"), if it said.
     public var discogsFormat: String? {
         let f = format.lowercased()
@@ -195,9 +201,10 @@ public struct SeenItems: Sendable {
                         "catalog_number": ["type": "STRING"],
                         "barcode": ["type": "STRING"],
                         "format": ["type": "STRING"],
+                        "vinyl_colour": ["type": "STRING"],
                         "box_2d": ["type": "ARRAY", "items": ["type": "INTEGER"]],
                     ],
-                    "required": ["artist", "title", "catalog_number", "barcode", "format", "box_2d"],
+                    "required": ["artist", "title", "catalog_number", "barcode", "format", "vinyl_colour", "box_2d"],
                 ],
             ],
         ],
@@ -211,7 +218,10 @@ public struct SeenItems: Sendable {
         let prompt = """
             \(scene) List every item you can see, one entry per physical item, in order from top-left. \
             For each give the artist and title printed on it, the catalogue number and barcode digits if legible, \
-            the format (Vinyl, CD, Cassette, DVD or ""), and box_2d: its bounding box as [ymin, xmin, ymax, xmax] \
+            the format (Vinyl, CD, Cassette, DVD or ""), vinyl_colour: any words about the vinyl's colour or \
+            variant printed on a sticker or the cover (for example "Translucent 'Beer Bottle' vinyl", \
+            "Limited edition coloured vinyl", "Blue marbled"), or the colour of a disc you can see through \
+            a clear sleeve, else "" (don't guess from the cover art), and box_2d: its bounding box as [ymin, xmin, ymax, xmax] \
             scaled 0-1000. Only report text you can actually read on the item; use "" when unsure, and skip items \
             with nothing legible. Don't add the record label as the artist. \(Self.scriptRule)
             """
@@ -230,7 +240,8 @@ public struct SeenItems: Sendable {
                 box = Box(x: xmin, y: 1 - ymax, width: xmax - xmin, height: ymax - ymin)
             }
             return SeenItem(artist: artist, title: title, catno: j["catalog_number"]?.string ?? "",
-                            barcode: Norm.digits(j["barcode"]?.string ?? ""), format: j["format"]?.string ?? "", box: box)
+                            barcode: Norm.digits(j["barcode"]?.string ?? ""), format: j["format"]?.string ?? "",
+                            variant: (j["vinyl_colour"]?.string).flatMap { $0.isEmpty ? nil : $0 }, box: box)
         }
     }
 }

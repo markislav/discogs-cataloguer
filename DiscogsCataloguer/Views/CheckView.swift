@@ -748,7 +748,8 @@ struct ShelfCheckView: View {
                     FindingRow(title: items.first?.displayTitle ?? finding?.release?.displayTitle ?? finding?.spineText ?? "",
                                thumb: (finding?.release?.thumbURL) ?? items.first?.thumb.flatMap(URL.init(string:)),
                                badge: .wanted, badgeText: "On your wantlist!",
-                               lines: [CopiesLine.text(items)],
+                               lines: [VinylColour.wantNote(seen: spine?.seen?.colour ?? .none, thisColour: finding?.colour,
+                                                            wanted: items) ?? CopiesLine.text(items)],
                                price: prices.line(for: finding?.release?.id ?? items.first?.releaseId),
                                read: spine?.text ?? finding?.spineText ?? "",
                                photo: spineId.flatMap { session.location(ofSpine: $0) },
@@ -769,9 +770,9 @@ struct ShelfCheckView: View {
                 FindingRow(title: f.release?.displayTitle ?? f.spineText, thumb: f.release?.thumbURL,
                            badge: f.collectible && f.reasons.count == 1 ? .pick : nil,
                            badgeText: "Collectors want this",
-                           detail: f.release?.pressingLine(confirmed: f.pressingConfirmed),
+                           detail: f.release?.pressingLine(confirmed: f.pressingConfirmed, colour: f.colour),
                            lines: Array(((f.claudeReason.map { [$0] } ?? []) + f.reasons).prefix(2)),
-                           price: prices.line(for: f.release?.id, guessed: f.pressingConfirmed == false ? f.release?.year : nil),
+                           price: prices.line(for: f.release?.id, guessed: f.pressingConfirmed == false ? (f.colour ?? f.release?.year) : nil),
                            read: f.spineText,
                            photo: session.location(ofSpine: f.id),
                            onPhoto: show,
@@ -809,9 +810,9 @@ struct ShelfCheckView: View {
                             isExpanded: $showOthers) {
                 ForEach(session.others) { f in
                     FindingRow(title: f.release?.displayTitle ?? Self.readable(SpineFix.clean(f.spineText)), thumb: f.release?.thumbURL,
-                               detail: f.release?.pressingLine(confirmed: f.pressingConfirmed),
+                               detail: f.release?.pressingLine(confirmed: f.pressingConfirmed, colour: f.colour),
                                lines: f.release == nil ? [unmatchedNote(f)] : [],
-                               price: prices.line(for: f.release?.id, guessed: f.pressingConfirmed == false ? f.release?.year : nil),
+                               price: prices.line(for: f.release?.id, guessed: f.pressingConfirmed == false ? (f.colour ?? f.release?.year) : nil),
                                read: f.release == nil ? "" : f.spineText,
                                photo: session.location(ofSpine: f.id),
                                onPhoto: show,
@@ -1020,14 +1021,17 @@ struct PhotoTag: View {
 
 extension Candidate {
     /// "Vinyl · 1980 · EPC 83468".
-    var pressingLine: String { pressingLine(confirmed: nil) }
+    var pressingLine: String { pressingLine(confirmed: nil, colour: nil) }
 
     /// "Vinyl · 1987 · EPC 450290 1", or, when nothing on the item said which pressing it is,
     /// just the format: the year and catalogue number would be one guess among many. (The price
     /// line names the pressing it's for.)
-    func pressingLine(confirmed: Bool?) -> String {
-        if confirmed == false { return formats.first ?? "" }
-        return [formats.first ?? "", year, catnos.first ?? ""].filter { !$0.isEmpty && $0 != "0" }.joined(separator: " · ")
+    /// `colour`: the vinyl colour a sticker named and Discogs matched ("Vinyl · Beer Bottle Translucent").
+    func pressingLine(confirmed: Bool?, colour: String?) -> String {
+        // Only a known pressing's own colour is shown; a guessed pressing's colour would be a guess too.
+        if confirmed == false { return [formats.first ?? "", colour ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") }
+        let shown = colour ?? (VinylColour.isColoured(formats) ? VinylColour.name(of: formats) : nil)
+        return [formats.first ?? "", shown ?? "", year, catnos.first ?? ""].filter { !$0.isEmpty && $0 != "0" }.joined(separator: " · ")
     }
 }
 

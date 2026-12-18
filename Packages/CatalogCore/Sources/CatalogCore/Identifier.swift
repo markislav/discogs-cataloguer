@@ -4,6 +4,12 @@ import Foundation
 public protocol DiscogsSearching: Sendable {
     func searchCandidates(_ params: [String: String]) async throws -> [Candidate]
     func identifierValues(_ releaseId: Int) async throws -> [String]
+    /// An album's vinyl pressings (for finding a colour variant).
+    func masterVersions(_ masterId: Int, artist: String) async throws -> [Candidate]
+}
+
+public extension DiscogsSearching {
+    func masterVersions(_ masterId: Int, artist: String) async throws -> [Candidate] { [] }
 }
 
 extension DiscogsClient: DiscogsSearching {}

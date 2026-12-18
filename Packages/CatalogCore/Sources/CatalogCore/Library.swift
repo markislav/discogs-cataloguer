@@ -21,6 +21,8 @@ public struct DiscogsItem: Codable, Sendable, Hashable, Identifiable {
     public var added: String?
 
     public var id: String { "\(kind.rawValue)-\(releaseId)" }
+    /// A coloured vinyl pressing, by Discogs' format text.
+    public var isColouredVinyl: Bool { VinylColour.isColoured(formats) }
     public var primaryFormat: String { formats.first ?? "?" }
 
     public init(kind: Kind, releaseId: Int, masterId: Int?, artist: String, title: String, year: Int?,
@@ -58,8 +60,11 @@ public struct Library: Codable, Sendable {
     public var username: String
     public var items: [DiscogsItem]
     public var syncedAt: Date?
-    public init(username: String = "", items: [DiscogsItem] = [], syncedAt: Date? = nil) {
-        self.username = username; self.items = items; self.syncedAt = syncedAt
+    /// What the download kept. 2: vinyl colour text. An older copy is downloaded again.
+    public var version: Int?
+    public static let currentVersion = 2
+    public init(username: String = "", items: [DiscogsItem] = [], syncedAt: Date? = nil, version: Int? = nil) {
+        self.username = username; self.items = items; self.syncedAt = syncedAt; self.version = version
     }
 
     /// Collection cover thumbnails, most recently added first, one per release.
@@ -99,6 +104,9 @@ public struct SpineResult: Sendable, Identifiable, Equatable, Codable {
     public let matches: [DiscogsItem]       // best first; empty = no match
     /// Set when Gemini read the item: what it said is printed on it.
     public var seen: SeenItem? = nil
+    /// She has this album, but not in the colour the sticker names: her copies. The spine is then
+    /// looked up on Discogs like one she doesn't own, so the coloured pressing can be a pick.
+    public var ownedInOtherColour: [DiscogsItem]? = nil
     public var owned: [DiscogsItem] { matches.filter { $0.kind == .collection } }
     public var wanted: [DiscogsItem] { matches.filter { $0.kind == .wantlist } }
 }
@@ -301,14 +309,25 @@ public struct LibraryIndex: Sendable {
             if !item.barcode.isEmpty {
                 matches += items.filter { i in i.catnos.contains { Norm.digits($0).count >= 8 && Norm.gtin($0) == Norm.gtin(item.barcode) } }
             }
+            // The sticker names a colour she doesn't have this album in: not "you have it".
+            var otherColour: [DiscogsItem]? = nil
+            if VinylColour.isColour(item.colour) {
+                let owned = matches.filter { $0.kind == .collection }
+                if !owned.isEmpty, !owned.contains(where: { VinylColour.fit(item.colour, $0.formats) >= 0.5 }) {
+                    otherColour = owned
+                    matches = matches.filter { $0.kind == .wantlist }
+                }
+            }
             if anotherCopy {
-                results.append(SpineResult(id: results.count, text: item.display, matches: matches, seen: item))
+                results.append(SpineResult(id: results.count, text: item.display, matches: matches, seen: item,
+                                           ownedInOtherColour: otherColour))
                 continue
             }
             let fresh = matches.filter { !claimed.contains($0.id) }
             fresh.forEach { claimed.insert($0.id) }
             if !matches.isEmpty && fresh.isEmpty { continue }      // the same album read twice
-            results.append(SpineResult(id: results.count, text: item.display, matches: fresh, seen: item))
+            results.append(SpineResult(id: results.count, text: item.display, matches: fresh, seen: item,
+                                       ownedInOtherColour: otherColour))
         }
         // The phone's matches add spines Gemini missed, but not a second reading of a spine it did
         // see ("…yourself or someone like you" also matching Sylvester's "Someone Like You").

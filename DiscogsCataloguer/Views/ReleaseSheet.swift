@@ -25,6 +25,9 @@ struct ReleaseSheet: View {
     @State private var addingToCollection = false
     @State private var wantState: WantState = .idle
     @State private var addedFolder: String?
+    /// The album's vinyl pressings, for its colour variants (loaded once per album).
+    @State private var versions: [Candidate] = []
+    @State private var versionsFor: Int?
 
     enum WantState: Equatable { case idle, saving, done, failed(String) }
 
@@ -55,6 +58,11 @@ struct ReleaseSheet: View {
                                     .font(.headline)
                                     .foregroundStyle(Theme.accent)
                             }
+                            if let colour = colour(of: summary) {
+                                Label(colour, systemImage: "paintpalette.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(swatch(colour) ?? Theme.accent)
+                            }
                             Button { addingToCollection = true } label: {
                                 Label("Bought it: add to collection", systemImage: "plus.circle.fill")
                             }
@@ -80,6 +88,8 @@ struct ReleaseSheet: View {
                             }
                         }
                     }
+                    colourVariants
+
                     if !summary.identifiers.isEmpty {
                         Section("Barcode & runout") {
                             ForEach(summary.identifiers, id: \.self) { Text($0).font(.caption.monospaced()) }
@@ -107,6 +117,83 @@ struct ReleaseSheet: View {
         }
     }
 
+    /// Every coloured pressing of the album, most wanted first: tap one to see it.
+    @ViewBuilder private var colourVariants: some View {
+        let coloured = versions.filter { VinylColour.isColoured($0.formats) }
+            .sorted { ($0.want ?? 0) > ($1.want ?? 0) }
+        if !coloured.isEmpty {
+            Section {
+                ForEach(coloured.prefix(25)) { c in
+                    Button { Task { await load(c.id) } } label: {
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(swatch(VinylColour.describe(c.formats)) ?? Color.secondary.opacity(0.3))
+                                .overlay(Circle().strokeBorder(.secondary.opacity(0.4), lineWidth: 0.5))
+                                .frame(width: 22, height: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(VinylColour.describe(c.formats)).font(.subheadline)
+                                Text([c.country, c.year, c.catnos.first ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                variantTag(c)
+                            }
+                            Spacer()
+                            if c.id == releaseId {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                            } else if let want = c.want, want > 0 {
+                                Text("\(want.formatted()) want").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+            } header: {
+                Text(coloured.count == 1 ? "1 colour variant" : "\(coloured.count) colour variants")
+            } footer: {
+                let plain = versions.count - coloured.count
+                if plain > 0 { Text("Plus \(plain) black \(plain == 1 ? "pressing" : "pressings"). Most wanted first.") }
+            }
+        }
+    }
+
+    /// "You have this one" / "On your wantlist" for a pressing.
+    @ViewBuilder private func variantTag(_ c: Candidate) -> some View {
+        switch library.index.ownership(releaseId: c.id, masterId: nil) {
+        case .ownExact:
+            Label("You have this one", systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(Theme.owned)
+        case .wanted:
+            Label("On your wantlist", systemImage: "star.fill").font(.caption2).foregroundStyle(Theme.wanted)
+        default:
+            EmptyView()
+        }
+    }
+
+    private func colour(of summary: ReleaseSummary) -> String? {
+        let parts = summary.formats.flatMap { $0.components(separatedBy: ", ") }
+        return VinylColour.isColoured(parts) ? VinylColour.name(of: parts) : nil
+    }
+
+    /// A dot of roughly the right colour, from the first colour word in the name.
+    private func swatch(_ name: String) -> Color? {
+        let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+        let table: [(Set<String>, Color)] = [
+            (["red", "ruby", "crimson", "scarlet", "cherry", "blood", "oxblood", "burgundy", "maroon"], .red),
+            (["blue", "cobalt", "sapphire", "navy", "sky", "ocean", "sea", "cyan", "aqua", "turquoise", "teal"], .blue),
+            (["green", "emerald", "jade", "mint", "lime", "olive", "forest", "seafoam", "coke"], .green),
+            (["yellow", "lemon", "mustard", "honey"], .yellow),
+            (["gold", "amber", "beer", "caramel", "bronze", "copper"], .orange.opacity(0.8)),
+            (["orange", "tangerine", "peach", "coral", "rust"], .orange),
+            (["purple", "violet", "lilac", "lavender", "indigo", "magenta"], .purple),
+            (["pink", "rose", "bubblegum"], .pink),
+            (["white", "cream", "bone", "ivory", "milky", "pearl", "opal"], Color(white: 0.96)),
+            (["silver", "grey", "gray", "smoke", "smoky"], .gray),
+            (["brown", "tan", "sand", "beige"], .brown),
+            (["clear", "transparent", "crystal", "glass"], Color.secondary.opacity(0.15)),
+            (["black"], .black),
+        ]
+        for w in words { if let hit = table.first(where: { $0.0.contains(w) }) { return hit.1 } }
+        return nil
+    }
+
     @ViewBuilder private var wantButton: some View {
         switch wantState {
         case .done:
@@ -128,8 +215,15 @@ struct ReleaseSheet: View {
         error = nil
         let discogs = settings.discogs()
         do {
-            summary = try await discogs.releaseSummary(id)
+            let loaded = try await discogs.releaseSummary(id)
+            summary = loaded
             ownedCopies = (try? await discogs.ownedCopies(username: settings.username, releaseId: id)) ?? 0
+            // Vinyl only: an album's colour variants (one more request, once per album).
+            let vinyl = loaded.formats.contains { $0.hasPrefix("Vinyl") || $0.contains("Vinyl") }
+            if vinyl, let master = loaded.masterId, versionsFor != master {
+                versionsFor = master
+                versions = (try? await discogs.masterVersions(master, artist: loaded.artists)) ?? []
+            }
         } catch {
             self.error = error.localizedDescription
         }

@@ -11,6 +11,9 @@ public struct TasteProfile: Sendable {
     public let topArtists: [Count]
     public let topStyles: [Count]
     public let topLabels: [Count]
+    /// Share of her vinyl that's coloured (0…1), and how many records that is.
+    public let colouredShare: Double
+    public let colouredCount: Int
 
     struct Artist: Sendable {
         let name: String
@@ -33,6 +36,9 @@ public struct TasteProfile: Sendable {
     public init(_ items: [DiscogsItem]) {
         let owned = items.filter { $0.kind == .collection }
         collectionSize = owned.count
+        let vinyl = owned.filter { $0.formats.contains("Vinyl") }
+        colouredCount = vinyl.filter(\.isColouredVinyl).count
+        colouredShare = vinyl.count >= 10 ? Double(colouredCount) / Double(vinyl.count) : 0
 
         var artistOwned: [String: (String, Int, Int)] = [:]
         for item in items {
@@ -142,6 +148,10 @@ public struct ShelfFinding: Identifiable, Sendable, Equatable, Codable {
     /// False when the album is known but not which pressing: nothing printed on what was photographed
     /// (catalogue number, barcode) pins the release down, so the year and price are one pressing's.
     public var pressingConfirmed: Bool?
+    /// The vinyl colour of `release`, when a sticker named it and Discogs has that colour.
+    public var colour: String?
+    /// Her copies of this album, when the photo shows a colour she doesn't have it in.
+    public var ownedInOtherColour: [DiscogsItem]?
 
     /// A real release she doesn't have that suits her (or Claude picked it).
     public var isWorthALook: Bool { (release != nil && score >= Recommender.threshold) || claudeReason != nil }
@@ -158,6 +168,11 @@ public enum Recommender {
     public static func score(_ f: inout ShelfFinding, profile: TasteProfile, seenArtist: String? = nil) {
         var score = 0.0
         var reasons: [String] = []
+        // She has the album, but this is a colour she doesn't have: the strongest reason of all.
+        if let owned = f.ownedInOtherColour, !owned.isEmpty {
+            score += 60
+            reasons.append(VinylColour.upgradeReason(owned: owned, this: f.colour))
+        }
         // With a Discogs match, only its artist counts: "Moog Plays The Beatles" by Marty Gold
         // isn't a Beatles record.
         let artistText = f.release?.title.components(separatedBy: " - ").first ?? seenArtist ?? f.spineText
@@ -182,6 +197,10 @@ public enum Recommender {
                 if share >= 0.05 {
                     reasons.append("Your taste: \(matched.prefix(2).joined(separator: ", ")) (\(Int((share * 100).rounded()))% of your collection)")
                 }
+            }
+            if f.ownedInOtherColour == nil, VinylColour.isColoured(r.formats), profile.colouredShare >= 0.1 {
+                score += min(20, profile.colouredShare * 50)
+                reasons.append("Coloured vinyl, like \(Int((profile.colouredShare * 100).rounded()))% of your records")
             }
             if let want = r.want, let have = r.have, want >= 300, Double(want) >= Double(have) * 0.8 {
                 f.collectible = true
@@ -371,6 +390,28 @@ public actor ShelfAdvisor {
     }
 
     /// Offline scores straight away, then refined as lookups complete. `onUpdate` gets the full list each time.
+    /// The pressing of `hit`'s album in the colour read off the sticker: from the search results if
+    /// one fits, else from the album's list of vinyl pressings (one more request). `only`: no other
+    /// pressing has that colour, so it's this exact release.
+    func colourVariant(_ colour: VinylColour.Seen, of hit: Candidate, among fits: [Candidate]) async -> (release: Candidate, only: Bool)? {
+        func best(_ list: [Candidate]) -> (Candidate, Bool)? {
+            let scored = list.map { ($0, VinylColour.fit(colour, $0.formats)) }.filter { $0.1 >= 0.5 }
+            guard let top = scored.max(by: { $0.1 < $1.1 }) else { return nil }
+            return (top.0, scored.filter { $0.1 == top.1 }.count == 1)
+        }
+        var found = best(fits)
+        if found == nil || found?.1 == false, let master = hit.masterId {
+            let artist = hit.title.components(separatedBy: " - ").first ?? ""
+            if let versions = try? await discogs.masterVersions(master, artist: artist), let v = best(versions) {
+                // The versions list is brief: keep what the search said about the album.
+                var release = v.0
+                release.genres = hit.genres; release.styles = hit.styles
+                found = (release, v.1)
+            }
+        }
+        return found.map { (release: $0.0, only: $0.1) }
+    }
+
     public func advise(_ spines: [SpineResult], maxLookups: Int = 40,
                        onUpdate: @escaping @Sendable ([ShelfFinding]) -> Void) async -> [ShelfFinding] {
         // The same spine is often read twice, once cut short ("Suppo" and "Supposed For"): keep the longer.
@@ -389,6 +430,7 @@ public actor ShelfAdvisor {
         onUpdate(findings)
 
         let seenBy = Dictionary(spines.compactMap { s in s.seen.map { (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        let spineBy = Dictionary(spines.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let order = findings.indices
             .filter { seenBy[findings[$0].id] != nil || Text.tokens(findings[$0].spineText, dropStopwords: true).joined().count >= 6 }
             .sorted { findings[$0].score != findings[$1].score ? findings[$0].score > findings[$1].score : $0 < $1 }
@@ -408,13 +450,33 @@ public actor ShelfAdvisor {
                     guard let hits = try? await discogs.searchCandidates(query) else { continue }
                     // A cover in a photo is far more often the album than a 7" single of its title song.
                     let fits = hits.filter { Recommender.plausible($0, seen: seen) }
-                    if let hit = fits.first(where: Recommender.isAlbum) ?? fits.first {
+                    if var hit = fits.first(where: Recommender.isAlbum) ?? fits.first {
+                        var pinned = Recommender.pinsPressing(seen, hit)
+                        // A sticker names the colour: find that colour among the album's pressings.
+                        if !pinned, VinylColour.isColour(seen.colour) {
+                            if let variant = await colourVariant(seen.colour, of: hit, among: fits) {
+                                hit = variant.release
+                                pinned = variant.only
+                                findings[i].colour = VinylColour.name(of: hit.formats)
+                            }
+                        }
                         findings[i].release = hit
-                        findings[i].pressingConfirmed = Recommender.pinsPressing(seen, hit)
+                        findings[i].pressingConfirmed = pinned
                         findings[i].ownership = index.ownership(of: [hit])
+                        if let owned = spineBy[findings[i].id]?.ownedInOtherColour {
+                            // Unless she turns out to have this very release, it's one to look at.
+                            if case .ownExact = findings[i].ownership {} else {
+                                findings[i].ownership = .notOwned
+                                findings[i].ownedInOtherColour = owned
+                            }
+                        }
                         break
                     }
                     if Task.isCancelled { break }
+                }
+                // Not found on Discogs: she still has the album, in another colour.
+                if findings[i].release == nil, let owned = spineBy[findings[i].id]?.ownedInOtherColour {
+                    findings[i].ownership = .ownAlbum(owned)
                 }
                 Recommender.score(&findings[i], profile: profile, seenArtist: seen.artist)
                 onUpdate(findings)

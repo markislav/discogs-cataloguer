@@ -98,6 +98,19 @@ struct CrateStatsView: View {
                             .padding(.vertical, 2)
                         }
                     }
+                    // Her coloured pressings: splatter, marble, clear, "beer bottle"…
+                    let coloured = items.filter { $0.kind == .collection && $0.isColouredVinyl }
+                    if !coloured.isEmpty {
+                        NavigationLink {
+                            RecordListView(title: "Coloured vinyl", items: coloured)
+                        } label: {
+                            HStack {
+                                Label("Coloured vinyl", systemImage: "paintpalette").font(.subheadline)
+                                Spacer()
+                                Text(coloured.count.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
             }
 

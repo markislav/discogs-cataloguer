@@ -159,7 +159,15 @@ public actor DiscogsClient {
                 page += 1
             } while page <= pages
         }
-        return Library(username: username, items: items, syncedAt: Date())
+        return Library(username: username, items: items, syncedAt: Date(), version: Library.currentVersion)
+    }
+
+    /// Every vinyl release of an album (Discogs "master"), as candidates. `artist` goes into each
+    /// title ("Artist - Title"), which the versions list leaves out. One request, up to 100 versions.
+    public func masterVersions(_ masterId: Int, artist: String) async throws -> [Candidate] {
+        let r = try await request("GET", "/masters/\(masterId)/versions",
+                                  query: ["per_page": "100", "format": "Vinyl", "sort": "released"])
+        return (r["versions"]?.array ?? []).compactMap { Self.version($0, artist: artist, masterId: masterId) }
     }
 
     public func identity() async throws -> String {
@@ -252,10 +260,34 @@ public actor DiscogsClient {
                          have: r["community"]?["have"]?.int, want: r["community"]?["want"]?.int)
     }
 
+    static func version(_ v: JSONValue, artist: String, masterId: Int) -> Candidate? {
+        guard let id = v["id"]?.int else { return nil }
+        let title = v["title"]?.string ?? ""
+        let formats = (v["major_formats"]?.stringArray ?? [])
+            + (v["format"]?.string ?? "").components(separatedBy: ", ").filter { !$0.isEmpty }
+        let community = v["stats"]?["community"]
+        return Candidate(id: id,
+                         title: artist.isEmpty ? title : "\(artist) - \(title)",
+                         country: v["country"]?.string ?? "",
+                         year: String((v["released"]?.string ?? "").prefix(4)),
+                         formats: formats,
+                         labels: [v["label"]?.string].compactMap { $0 },
+                         catnos: (v["catno"]?.string ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                            .filter { !$0.isEmpty && $0.lowercased() != "none" },
+                         identifiers: [],
+                         thumbURL: v["thumb"]?.string.flatMap { $0.isEmpty ? nil : URL(string: $0) })
+            .withMaster(masterId)
+            .withDetails(genres: [], styles: [], have: community?["in_collection"]?.int, want: community?["in_wantlist"]?.int)
+    }
+
     static func libraryItem(_ r: JSONValue, kind: DiscogsItem.Kind) -> DiscogsItem? {
         let b = r["basic_information"] ?? r
         guard let id = b["id"]?.int ?? r["id"]?.int else { return nil }
-        let formats = (b["formats"]?.array ?? []).flatMap { f in [f["name"]?.string].compactMap { $0 } + (f["descriptions"]?.stringArray ?? []) }
+        // The free text holds the vinyl colour ("Translucent 'Beer Bottle'").
+        let formats = (b["formats"]?.array ?? []).flatMap { f in
+            [f["name"]?.string].compactMap { $0 } + (f["descriptions"]?.stringArray ?? [])
+                + [f["text"]?.string].compactMap { $0 }.filter { !$0.isEmpty }
+        }
         return DiscogsItem(kind: kind, releaseId: id,
                            masterId: b["master_id"]?.int.flatMap { $0 > 0 ? $0 : nil },
                            artist: (b["artists"]?.array ?? []).compactMap { $0["name"]?.string }.joined(separator: ", "),
