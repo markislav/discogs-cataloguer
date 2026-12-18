@@ -433,13 +433,15 @@ final class ShelfSession: Identifiable, Hashable {
     /// Which photo a read came from (only worth saying when there's more than one), and where
     /// in it Gemini saw the item.
     func location(ofSpine id: Int) -> (photo: Int, box: Box?)? {
-        guard photos.count > 1, let spine = spines.first(where: { $0.id == id }) else { return nil }
+        guard let spine = spines.first(where: { $0.id == id }) else { return nil }
+        // One photo: only worth pointing at when it holds two copies of the same album.
+        guard photos.count > 1 || spines.contains(where: { $0.id != id && $0.seen != nil && $0.text == spine.text }) else { return nil }
         guard let seen = spine.seen else {
             // Read by the phone, not Gemini: the photo is known but not where in it.
             return ocrPhoto[spine.text].map { ($0, nil) }
         }
         guard let i = photos.firstIndex(where: { seenByPhoto[$0.id]?.contains(seen) == true }) else { return nil }
-        return (i, seen.box)
+        return (photos.count > 1 ? i : PhotoTag.onlyPhoto, seen.box)
     }
 
     /// "CD" and "DVD" stay capitals; "vinyl" and "cassette" read as ordinary words.
@@ -510,8 +512,10 @@ final class ShelfSession: Identifiable, Hashable {
         for (i, photo) in photos.enumerated() {
             for r in store.index.checkSpines(linesByPhoto[photo.id] ?? []) where ocrPhoto[r.text] == nil { ocrPhoto[r.text] = i }
         }
-        let seen = photos.flatMap { seenByPhoto[$0.id] ?? [] }
-        spines = seen.isEmpty ? ocr : store.index.checkSeen(seen, ocr: ocr)
+        let perPhoto = photos.map { seenByPhoto[$0.id] ?? [] }
+        let seen = perPhoto.flatMap { $0 }
+        let from = perPhoto.enumerated().flatMap { i, items in items.map { _ in i } }
+        spines = seen.isEmpty ? ocr : store.index.checkSeen(seen, photos: from, ocr: ocr)
     }
 
     /// One item rather than a shelf? Gemini says so by listing just one; without Gemini, a barcode
@@ -765,9 +769,9 @@ struct ShelfCheckView: View {
                 FindingRow(title: f.release?.displayTitle ?? f.spineText, thumb: f.release?.thumbURL,
                            badge: f.collectible && f.reasons.count == 1 ? .pick : nil,
                            badgeText: "Collectors want this",
-                           detail: f.release?.pressingLine,
+                           detail: f.release?.pressingLine(confirmed: f.pressingConfirmed),
                            lines: Array(((f.claudeReason.map { [$0] } ?? []) + f.reasons).prefix(2)),
-                           price: prices.line(for: f.release?.id),
+                           price: prices.line(for: f.release?.id, guessed: f.pressingConfirmed == false ? f.release?.year : nil),
                            read: f.spineText,
                            photo: session.location(ofSpine: f.id),
                            onPhoto: show,
@@ -805,9 +809,9 @@ struct ShelfCheckView: View {
                             isExpanded: $showOthers) {
                 ForEach(session.others) { f in
                     FindingRow(title: f.release?.displayTitle ?? Self.readable(SpineFix.clean(f.spineText)), thumb: f.release?.thumbURL,
-                               detail: f.release?.pressingLine,
+                               detail: f.release?.pressingLine(confirmed: f.pressingConfirmed),
                                lines: f.release == nil ? [unmatchedNote(f)] : [],
-                               price: prices.line(for: f.release?.id),
+                               price: prices.line(for: f.release?.id, guessed: f.pressingConfirmed == false ? f.release?.year : nil),
                                read: f.release == nil ? "" : f.spineText,
                                photo: session.location(ofSpine: f.id),
                                onPhoto: show,
@@ -837,7 +841,7 @@ struct ShelfCheckView: View {
 
     /// Opens the photo a row came from, with the item outlined.
     private func show(_ spot: (photo: Int, box: Box?)) {
-        viewing = PhotoViewerRequest(images: session.photos.map(\.image), start: spot.photo, highlight: spot.box)
+        viewing = PhotoViewerRequest(images: session.photos.map(\.image), start: max(0, spot.photo), highlight: spot.box)
     }
 
     @ViewBuilder private var statusView: some View {
@@ -994,13 +998,15 @@ private struct ReadAs: View {
 }
 
 /// "Photo 2": which photo (or listing screenshot) a record is in. Tap to see it outlined.
-private struct PhotoTag: View {
+struct PhotoTag: View {
+    /// The index when there's one photo: the tag then says "Which one" rather than "Photo 1".
+    static let onlyPhoto = -1
     let index: Int
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Label("Photo \(index + 1)", systemImage: "photo")
+            Label(index == Self.onlyPhoto ? "Which one" : "Photo \(index + 1)", systemImage: "photo")
                 .labelStyle(.titleAndIcon)
                 .font(.caption2.weight(.medium))
                 .padding(.horizontal, 8).padding(.vertical, 5)
@@ -1008,14 +1014,19 @@ private struct PhotoTag: View {
         }
         .buttonStyle(.borderless)
         .frame(minHeight: 44)
-        .accessibilityLabel("Show it in photo \(index + 1)")
+        .accessibilityLabel(index == Self.onlyPhoto ? "Show which one in the photo" : "Show it in photo \(index + 1)")
     }
 }
 
 extension Candidate {
     /// "Vinyl · 1980 · EPC 83468".
-    var pressingLine: String {
-        [formats.first ?? "", year, catnos.first ?? ""].filter { !$0.isEmpty && $0 != "0" }.joined(separator: " · ")
+    var pressingLine: String { pressingLine(confirmed: nil) }
+
+    /// "Vinyl · 1987 · EPC 450290 1", or, when nothing on the item said which pressing it is,
+    /// just the format: the year and catalogue number would be one guess among many.
+    func pressingLine(confirmed: Bool?) -> String {
+        if confirmed == false { return [formats.first ?? "", "pressing unknown"].filter { !$0.isEmpty }.joined(separator: " · ") }
+        return [formats.first ?? "", year, catnos.first ?? ""].filter { !$0.isEmpty && $0 != "0" }.joined(separator: " · ")
     }
 }
 

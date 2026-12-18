@@ -234,3 +234,47 @@ final class SeenArtistTasteTests: XCTestCase {
         XCTAssertTrue(f.reasons.isEmpty)
     }
 }
+
+/// Two copies of one album in a photo (an original and a reissue of Bad, side by side).
+final class TwoCopiesTests: XCTestCase {
+    private let left = Box(x: 0.05, y: 0.35, width: 0.45, height: 0.35)
+    private let right = Box(x: 0.48, y: 0.3, width: 0.47, height: 0.38)
+
+    func testSideBySideCopiesAreTwoRows() {
+        let index = LibraryIndex([])
+        let seen = [SeenItem(artist: "Michael Jackson", title: "Bad", catno: "450290 1", box: left),
+                    SeenItem(artist: "Michael Jackson", title: "Bad", box: right)]
+        XCTAssertEqual(index.checkSeen(seen, photos: [0, 0], ocr: []).count, 2)
+    }
+
+    func testOwnedCopiesBothShow() {
+        let owned = DiscogsItem(kind: .collection, releaseId: 7, masterId: nil, artist: "Michael Jackson", title: "Bad",
+                                year: nil, formats: ["Vinyl"], catnos: [], thumb: nil)
+        let index = LibraryIndex([owned])
+        let seen = [SeenItem(artist: "Michael Jackson", title: "Bad", box: left),
+                    SeenItem(artist: "Michael Jackson", title: "Bad", box: right)]
+        XCTAssertEqual(index.checkSeen(seen, photos: [0, 0], ocr: []).map { $0.matches.count }, [1, 1])
+    }
+
+    func testSameAlbumListedTwiceOrInTwoPhotosIsOne() {
+        let index = LibraryIndex([])
+        let twice = [SeenItem(artist: "Michael Jackson", title: "Bad", box: left),
+                     SeenItem(artist: "Michael Jackson", title: "Bad", box: left)]
+        XCTAssertEqual(index.checkSeen(twice, photos: [0, 0], ocr: []).count, 1, "the same spot read twice")
+        let twoPhotos = [SeenItem(artist: "Michael Jackson", title: "Bad", box: left),
+                         SeenItem(artist: "Michael Jackson", title: "Bad", box: right)]
+        XCTAssertEqual(index.checkSeen(twoPhotos, photos: [0, 1], ocr: []).count, 1, "overlapping shelf photos")
+        let noBoxes = [SeenItem(artist: "Michael Jackson", title: "Bad"), SeenItem(artist: "Michael Jackson", title: "Bad")]
+        XCTAssertEqual(index.checkSeen(noBoxes, ocr: []).count, 1)
+    }
+
+    func testPrintedCodesPinThePressing() {
+        let original = Candidate(id: 1, title: "Michael Jackson - Bad", country: "Europe", year: "1987", formats: ["Vinyl"],
+                                 labels: ["Epic"], catnos: ["EPC 450290 1"], identifiers: ["5099745029013"])
+        XCTAssertTrue(Recommender.pinsPressing(SeenItem(artist: "Michael Jackson", title: "Bad", catno: "450290 1"), original))
+        XCTAssertTrue(Recommender.pinsPressing(SeenItem(artist: "Michael Jackson", title: "Bad", barcode: "5099745029013"), original))
+        XCTAssertFalse(Recommender.pinsPressing(SeenItem(artist: "Michael Jackson", title: "Bad"), original), "the front alone")
+        XCTAssertFalse(Recommender.pinsPressing(SeenItem(artist: "Michael Jackson", title: "Bad", barcode: "888751437418"), original),
+                       "the 2015 reissue's barcode")
+    }
+}

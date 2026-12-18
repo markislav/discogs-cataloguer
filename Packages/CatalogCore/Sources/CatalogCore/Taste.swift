@@ -139,6 +139,9 @@ public struct ShelfFinding: Identifiable, Sendable, Equatable, Codable {
     public var reasons: [String] = []
     public var collectible = false
     public var claudeReason: String?
+    /// False when the album is known but not which pressing: nothing printed on what was photographed
+    /// (catalogue number, barcode) pins the release down, so the year and price are one pressing's.
+    public var pressingConfirmed: Bool?
 
     /// A real release she doesn't have that suits her (or Claude picked it).
     public var isWorthALook: Bool { (release != nil && score >= Recommender.threshold) || claudeReason != nil }
@@ -290,6 +293,17 @@ public enum Recommender {
 
     /// Discogs searches for an item Gemini read. With the format known (a CD on the shelf), each
     /// search is first made for that format, then without it in case Discogs files it differently.
+    /// Does what's printed on the item (its catalogue number or barcode) name this exact release?
+    public static func pinsPressing(_ seen: SeenItem, _ c: Candidate) -> Bool {
+        let code = Norm.key(seen.catno)
+        if code.count >= 4, Norm.digits(seen.catno).count >= 4,
+           c.catnos.contains(where: { let k = Norm.key($0); return k.contains(code) || (k.count >= 4 && code.contains(k)) }) {
+            return true
+        }
+        let bar = Norm.digits(seen.barcode)
+        return bar.count >= 8 && c.identifiers.contains { Norm.digits($0).count >= 8 && Norm.gtin($0) == Norm.gtin(bar) }
+    }
+
     public static func lookupQueries(seen: SeenItem) -> [[String: String]] {
         let base = lookupQueriesAnyFormat(seen: seen)
         guard let format = seen.discogsFormat else { return base }
@@ -382,6 +396,7 @@ public actor ShelfAdvisor {
                     let fits = hits.filter { Recommender.plausible($0, seen: seen) }
                     if let hit = fits.first(where: Recommender.isAlbum) ?? fits.first {
                         findings[i].release = hit
+                        findings[i].pressingConfirmed = Recommender.pinsPressing(seen, hit)
                         findings[i].ownership = index.ownership(of: [hit])
                         break
                     }

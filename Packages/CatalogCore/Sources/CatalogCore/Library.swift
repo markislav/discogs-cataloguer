@@ -272,13 +272,22 @@ public struct LibraryIndex: Sendable {
     /// Items Gemini listed in a photo, matched against the library, plus anything the phone's own
     /// reading matched that Gemini missed. The phone's unmatched fragments are dropped: Gemini's
     /// clean list replaces them.
-    public func checkSeen(_ seen: [SeenItem], ocr: [SpineResult]) -> [SpineResult] {
+    /// `photos[i]` is which photo `seen[i]` came from. Two copies of one album side by side in the
+    /// same photo are two rows; the same album in two photos is taken as one item photographed twice.
+    public func checkSeen(_ seen: [SeenItem], photos: [Int] = [], ocr: [SpineResult]) -> [SpineResult] {
         var results: [SpineResult] = []
         var claimed = Set<String>()
-        var seenKeys = Set<String>()
-        for item in seen {
+        var sightings: [String: [(photo: Int, box: Box?)]] = [:]
+        for (n, item) in seen.enumerated() {
             let key = (item.artist + "|" + item.title).lowercased()
-            guard seenKeys.insert(key).inserted else { continue }
+            let photo = n < photos.count ? photos[n] : 0
+            let earlier = sightings[key] ?? []
+            let anotherCopy = !earlier.isEmpty && earlier.allSatisfy { e in
+                guard e.photo == photo, let a = e.box, let b = item.box else { return false }
+                return a.intersection(b) < 0.3 * min(a.area, b.area)
+            }
+            guard earlier.isEmpty || anotherCopy else { continue }
+            sightings[key, default: []].append((photo, item.box))
             var matches = match(text: [item.artist, item.title, item.catno].joined(separator: " "))
             // One spine is one album: keep the best match and other copies of that album only.
             if let best = matches.first {
@@ -287,6 +296,10 @@ public struct LibraryIndex: Sendable {
             }
             if !item.barcode.isEmpty {
                 matches += items.filter { i in i.catnos.contains { Norm.digits($0).count >= 8 && Norm.gtin($0) == Norm.gtin(item.barcode) } }
+            }
+            if anotherCopy {
+                results.append(SpineResult(id: results.count, text: item.display, matches: matches, seen: item))
+                continue
             }
             let fresh = matches.filter { !claimed.contains($0.id) }
             fresh.forEach { claimed.insert($0.id) }

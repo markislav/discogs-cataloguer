@@ -19,11 +19,18 @@ final class PriceBook {
     }
 
     /// "From $12 on Discogs · 8 for sale", or nil until it's been looked up.
-    func line(for releaseId: Int?) -> String? {
+    /// `guessed`: the year of the pressing priced, when the photo didn't say which pressing it is.
+    func line(for releaseId: Int?, guessed: String? = nil) -> String? {
         guard let releaseId, let p = prices[releaseId] else { return nil }
-        guard let lowest = p.lowest, p.forSale > 0 else { return "None for sale on Discogs" }
+        guard let lowest = p.lowest, p.forSale > 0 else {
+            if let guessed, !guessed.isEmpty, guessed != "0" { return "The \(guessed) pressing: none for sale on Discogs" }
+            return "None for sale on Discogs"
+        }
         let amount = lowest.formatted(.currency(code: p.currency.isEmpty ? "USD" : p.currency)
             .precision(.fractionLength(lowest >= 10 ? 0 : 2)))
+        if let guessed, !guessed.isEmpty, guessed != "0" {
+            return "The \(guessed) pressing: from \(amount) on Discogs · \(p.forSale) for sale"
+        }
         return "From \(amount) on Discogs · \(p.forSale) for sale"
     }
 
