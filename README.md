@@ -29,6 +29,18 @@ Where Discogs knows it, a row also shows what copies sell for, such as *The 2017
 
 **Pressings, honestly.** A sticker with a catalogue number, or a barcode in view, tells Crate exactly which pressing it's looking at. A cover alone usually can't, and the app says so rather than guessing. Two copies of the same album side by side (an original and a reissue, say) are shown as two rows.
 
+### Coloured vinyl
+
+Colour variants are often what you're actually hunting, so Crate checks the colour:
+
+- **It reads the sticker.** "Limited edition 'Beer Bottle' translucent vinyl", "The Caudal Blue Vinyl": Crate finds that colour among the album's pressings on Discogs, so the row, price and "you have it" check are for the right record.
+- **"You have it on black. This one's Coke Bottle Clear."** Owning the album no longer counts as having it when the photo shows a colour you don't have. It becomes a pick.
+- **Wantlist by colour.** *The Red Translucent one you want!* or *You want the red one. This one isn't.*
+- **Your colour habit counts.** If a good share of your vinyl is coloured, coloured pressings get a nudge: *Coloured vinyl, like 40% of your records*. My crate lists them all.
+- **Every colour of an album.** Open any vinyl record to see its colour variants, most wanted first, with the ones you have and want marked.
+
+With no sticker, a cover can't say what colour is inside, and Crate won't guess.
+
 ### No signal? Still works
 
 The shops with the best records are often the ones with no reception. Your collection and wantlist live on the phone, so Crate tells you what you own and what you want with no signal at all. Anything that needs Discogs waits, and finishes by itself once you're back online. Past checks are kept, so you can come back to one later.
