@@ -1,0 +1,238 @@
+# CLAUDE.md: working on Christine's Crate
+
+This file is for Claude sessions working on this repo. It holds everything a fresh session needs: what the app is for, how to build and test it, the decisions already made and why, and the matching rules that came from real mistakes. Read it all before changing anything. The README is the public description; this is the working memory.
+
+---
+
+## 1. What this is and who it's for
+
+**Christine's Crate** ("Crate" on the home screen) is an iPhone app built as a personal gift. The owner (her husband) is building it for his wife **Christine**, who digs for records, CDs, cassettes and DVDs in op shops ("Vinnies"), record fairs, market stalls and on **Facebook Marketplace and similar listing screenshots**. Her phone is an iPhone 17.
+
+The original request: photograph a physical item, identify the **exact Discogs variant** (the specific pressing, not just the album), ask follow-up questions such as country of origin when unsure, and add it to her Discogs account. It grew from her real problem: **standing in a shop, she needs to know fast whether she already owns something.** The owner's words: "I want to build her something useful and ensure it's a genuinely better UX than manually checking Discogs and the existing cataloguing process."
+
+What it does today:
+- **Check** (tab 1, "Do I have it?"): photograph a shelf, stack, crate, haul or listing screenshot, one photo or many. It shows **On your wantlist**, then **Picks for you** (taste-led), then **You have these**, then **Also in the photos**. It also handles single items, barcode scanning and offline collection search.
+- **Add** (tab 2): identify the exact pressing from photos (front, back, barcode, label, runout), asking a question when pressings still tie. Also **Add a haul**: one flat-lay photo, review, owned items unticked, add the lot.
+- **My crate** (tab 3): collection stats. A hidden "record corner" illustration appears when she pulls past the bottom and holds.
+- **Settings** (tab 4): Discogs token, Gemini key, Apple Intelligence, Claude key (optional), default folder.
+
+### The vision (owner: "Ensure we're staying true to the entire vision")
+1. **Taste-led picks.** Picks come from her collection: her artists, independent labels, styles and genres, plus collector want/have counts, and now her love of coloured vinyl. **Price never changes what counts as a pick.** Prices are shown for reference only. No resale or flipping flags.
+2. **Shops first.** Nothing new may block on the network. The collection and wantlist live on the phone, so ownership checks work with no signal. Checks made offline finish their Discogs lookups once back online.
+3. **Free.** The owner said one-off 40¢ charges are "wild" and "I'm not gonna buy Claude credits". Every scan must work at no cost. Paid AI stays optional, off by default, and last in line.
+4. **Honest over clever.** Say "Not found on Discogs" or "pressing unknown" rather than guess. A wrong confident match is worse than none. The owner accepted obscure Australian pressings showing "Not found on Discogs. Tap to search."
+
+---
+
+## 2. How the owner works with you
+
+- **Testing loop.** The owner can't run Xcode for you. You verify with the CI build plus unit tests, then **he tests on the phone** and sends screenshots or **screen recordings** (often with no text). To review a recording: `ffmpeg -loglevel error -i in.mp4 -vf "fps=1,scale=420:-1" dir/f_%03d.png`, then a PIL contact sheet (6 columns, 12 frames per sheet), then Read the sheets. Check every result row against the photos he attached, find each wrong or missing match, fix the cause with a test, push, and report.
+- **"Don't action anything yet" / "No action yet" / "Answer, don't action"** means analyse and recommend only. No code changes and no pushes.
+- He likes a short plan or options first for bigger features ("consider and let me know before action"), then says "yes do those", "build all of that in", and so on.
+- He reports in brief fragments ("Misidentified ones in the collection", "I mean look..."). Look hard at what's attached.
+- **Reports:** plain language, what changed, what to check on the phone, and what remains unverified. Be honest about what couldn't be tested here (for example, Discogs isn't reachable from the cloud container).
+- **Push straight to `main`** after the build check passes. No pull requests unless asked. No GitHub releases (there are none). "Latest build" means the latest commit on `main`, which he pulls and runs from Xcode on his Mac.
+- **Preferences:**
+  - **Exclude t.A.T.u. from the opening splash** (they're the owner's records, not hers).
+  - Australian English in copy is fine (colour, catalogue).
+  - Keep the UI warm and personal, not a developer utility.
+- He has asked whether things are getting too convoluted. The answer was: every feature still serves "photograph it, then see what she owns, wants or would love", but **screens getting crowded is the risk.** Prefer simplifying and trimming over adding. A **simplifying pass / whole-app UX audit** is planned (see section 9).
+
+---
+
+## 3. Build, test, ship
+
+- **Repo:** `markislav/discogs-cataloguer` (public), branch `main`.
+- **Stack:** SwiftUI, iOS 17+ deployment, built with the iOS 26 SDK (Xcode 26.x on CI), Liquid Glass. @Observable, SwiftData (CatalogEntry, the history of app-added records), Keychain, Vision and VisionKit. Swift 5 language mode (`SWIFT_VERSION = 5.0`).
+- **Xcode project:** a hand-written `DiscogsCataloguer.xcodeproj` using a **file-system-synchronized group**, so new `.swift` files under `DiscogsCataloguer/` are picked up automatically. Don't edit the pbxproj to add files. `project.yml` is an XcodeGen fallback. The launch screen is `LaunchInfo.plist` at the repo root (`UILaunchScreen` → `UIColorName` LaunchBackground). The bundle ID is a `com.example.…` placeholder, and the owner signs it with his own team.
+- **Core package:** `Packages/CatalogCore`, Foundation only, so it builds and tests on Linux. **All matching, taste and API logic lives here and must be unit-tested.** Run from the package directory:
+  ```bash
+  cd Packages/CatalogCore
+  (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
+  docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
+  ```
+  At the time of writing: **85 tests, all passing.** Keep it that way.
+- **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
+- **Ship loop:**
+  - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
+  - Poll: `gh api "repos/markislav/discogs-cataloguer/actions/runs?per_page=1" --jq '.workflow_runs[0] | "\(.head_sha[0:7]) \(.status) \(.conclusion)"'` until `completed`. **Check the SHA matches `git log -1 --format=%h`.**
+  - Errors: get the job id from `actions/runs/$ID/jobs`, then `gh api repos/markislav/discogs-cataloguer/check-runs/$JOB/annotations`. Full log: `gh api repos/markislav/discogs-cataloguer/actions/jobs/$JOB/logs`.
+  - A run takes about 5–9 minutes. Fix and re-push until green before reporting.
+- **Repo settings can't be changed through the session proxy** (visibility, description). Give the owner the text and the steps instead.
+- **Network:** `api.discogs.com` and Gemini aren't reachable from the cloud container, and Discogs search needs her token anyway. You can't test against live APIs; write tests with stub `DiscogsSearching` implementations and realistic Discogs-shaped data.
+
+### Gotchas that have bitten before
+- **`Content` name clash:** CatalogCore exports `public enum Content` (AnthropicClient). Any `ViewModifier` in a file that imports CatalogCore must write `func body(content: Self.Content)`.
+- **Apple's `LibraryItem` clash:** the library model is called `DiscogsItem` for this reason.
+- **Type-checker timeouts:** big literal expressions (JSONValue dictionaries, arc maths) time out or turn ambiguous (`cos`, `/`). Use explicit `CGFloat` lets and helpers such as `.str` / `.num`.
+- **Synthesized `Codable` requires every non-optional key.** New fields on saved types (`SeenItem`, `SpineResult`, `ShelfFinding`, `DiscogsItem`, `Library`) must be **Optional** or use a custom `init(from:)`. Old checks and libraries are saved on her phone.
+- **Python `str.replace` edits replace every occurrence.** Assert `s.count(old) == 1` first. A duplicate once landed a rule in the wrong function.
+- **Test class names must be unique** across test files (a `CoverTextTests` clash happened).
+- **`DiscogsSearching`** is the protocol the advisor and identifier use. New Discogs calls they need go on it **with a default implementation in an extension**, so test stubs keep compiling (see `masterVersions`).
+
+---
+
+## 4. Who reads the photos (the free-first chain)
+
+Order is fixed (`AppSettings.photoReaders()`): **Gemini, then Apple Intelligence, then Claude.**
+
+1. **Gemini Flash-Lite**, the first reader for **every** scan (shelves, hauls, single items, listings). The owner's instruction: "let's have flash-lite be the first option for all scans in the app".
+   - Model alias `gemini-flash-lite-latest`, falling back to `gemini-2.5-flash-lite` on 404. Third-party reports put the free tier at roughly 500 requests a day for Flash-Lite versus about 20 for Flash. Unverified.
+   - Use a key from Google AI Studio with **no billing**, so it can never charge.
+   - `SeenItems` reads a whole photo in **one request** and returns per item: artist, title, catalogue number, barcode, format, **vinyl_colour**, and `box_2d` ([ymin, xmin, ymax, xmax] on a 0–1000 scale). The box is converted to Vision's bottom-left `Box(x: xmin, y: 1 - ymax, …)`.
+   - Prompt rules: only text it can read, "" when unsure, don't add the label as the artist, names exactly as printed in any script with the romanised form after " = ", and don't guess colour from cover art.
+   - Errors: 429 means quota, 401/403 means a bad key, 5xx is retried. Its own limiter allows 4 at once and 0.15 a second.
+2. **The phone itself, always running:** Vision barcodes and text (OCR of spines in strips and three orientations, up to 6000 px), plus the library match. This is what works offline.
+3. **Apple Intelligence** (`FoundationModels`, iOS 26+, behind `#if canImport` and `@available`). It reads **text only, not images**, so it tidies messy cover text into artist and title and suggests picks (at most 3, only from albums already identified on Discogs, addressed to "you"). It's free, private and works offline.
+4. **Claude**: optional, paid (about a tenth of a cent a read), off unless a key is entered, and the last resort. `ClaudePhotoReader` makes one structured-output call. `ClaudeTastePicker` is text-only. Never make it automatic.
+
+All keys live in the **Keychain**. Never commit or log keys.
+
+---
+
+## 5. Discogs
+
+- Auth is a personal access token (`Authorization: Discogs token=…`), from discogs.com → Settings → Developers. The **60 requests a minute** limit counts over a rolling minute.
+- **One shared throttle:** `DiscogsClient.limiter = RateLimiter(capacity: 8, perSecond: 0.85)`, so it stays under 60 in any minute. It was 20 / 0.95, which let a 54-record listing run into refusals. A 429 is retried with backoff. In the advisor, **a failed search moves on to the next query** (`continue`) instead of giving up, so a busy moment doesn't become "Not found".
+- **Her library on the phone:** the collection (folder 0) and wantlist are downloaded and saved to `library.json`, and refreshed when older than 12 hours, **or when `Library.version` is below `Library.currentVersion` (now 2: the download keeps vinyl colour text)**. Bump the version whenever the download starts keeping something new. Records added from the app are recorded straight away (`recordAdded`).
+- **Endpoints in use:**
+  - `/database/search` (q, catno, barcode, format, per_page). Results carry master_id, genre, style, community have/want, and a `format` array.
+  - `/releases/{id}`; `/masters/{id}/versions?format=Vinyl` (colour variants).
+  - Collection, wantlist, folders, fields, owned copies, add to collection or wantlist.
+  - `/users/{u}/collection/value`.
+  - `/marketplace/stats/{id}`: lowest price and number for sale, in her currency. A median or typical price is only available to sellers.
+- **Prices** (`PriceBook`): loaded after a check finishes, picks first, cached for 7 days in UserDefaults. When the pressing isn't known, the line names the pressing it's for ("The 2017 pressing: from $20 on Discogs · 21 for sale").
+- **Countries** aren't in the collection download. A stats-by-country view would need about 1,200 release lookups (about 20 minutes). It was offered as an optional slow background fill and never requested.
+
+---
+
+## 6. Matching rules: why each one exists
+
+Most of these came from real photos the owner tested. **Don't loosen a rule without a test showing the failure it prevented still fails.** Tests are named after the cases (`SeenItemTests.swift`, `VinylColourTests.swift`, `ShelfReadTests`, and others).
+
+### Against her library (`LibraryIndex.match`, `checkSeen`, `checkSpines`)
+- **An artist name alone never resolves to an album.** "ALICE COOPER" isn't "The Alice Cooper Show".
+- **One album per spine:** keep only the best match's album. Matchbox 20 "Yourself Or Someone Like You" also matched Sylvester "Someone Like You".
+- **A one-word self-titled album** ("Train") needs the name twice, or no other words on the line. A phantom Train match came from a single word.
+- **A title-only hit** (artist not on the line) must be essentially the whole line. Extra non-stopword words over 3 letters, or generic words, reject it. Tracklists and other covers' text produced false "You have it" rows for Bowie, "For The Good Times" and Amy Winehouse.
+- **Phone OCR extras** alongside Gemini need at least 2 content words, and the match's artist and title must cover at least half of the line's words. Otherwise they're stray text: Take That and The Seekers came from tracklist lines.
+- **Phone reads that duplicate a Gemini item** (at least 50% of the same words) are dropped.
+- Generic titles ("Greatest Hits", "Best of", "Live") need more evidence. "ABBA Greatest Hits" once matched Queen. A strong title needs at least 2 distinctive tokens and at least 9 characters.
+- Catalogue numbers and barcodes compare by digits with leading zeros stripped (`Norm.gtin`). A padded barcode (`00881061118497`) once caused "Different barcode".
+- **Initialisms collapse:** "t.A.T.u." is "tatu", so it doesn't match random spines.
+- **Volumes must agree:** Genesis Vol. One isn't Vol. Two.
+- **Non-Latin scripts** match: Chinese, Japanese, Korean. Discogs' trailing "*" and " (2)" are stripped from display names.
+- **Owned in another format:** "You have it on CD, not vinyl" when the shelf's format (from Gemini) differs from her copies.
+- **Two copies of the same album side by side in one photo** are two rows (an original and a reissue of Bad). Only in photos with **8 or fewer** items. Big grids sometimes have Gemini naming one record twice with a made-up box, which once tripled "Fred again..". The same album in two different photos counts as one item photographed twice.
+
+### Against Discogs (`Recommender.plausible(_:seen:)`, `ShelfAdvisor.advise`)
+- **Every item Gemini names gets looked up** (no budget). Phone-only scraps share a budget of 40.
+- **Search in the format Gemini saw first.** A U2 CD was once added as the vinyl LP; the release screen now says "Showing the CD release" prominently.
+- **Artists:** a name of 1–2 words must match in full ("Billy Field" isn't Billy Joel). Longer names need two-thirds.
+- **No artist printed** (compilation-looking): the hit must be a compilation, or its artist must appear in the title, or its long specific title (3+ distinctive words) must be fully printed. "Swinging Stars" and "Top Of The Pops" became other bands' albums, while "Moog Plays The Beatles" by Marty Gold must still match.
+- **Reverse title check:** more than half of the hit's distinctive title words must be printed ("The Mersey Sound" isn't "Mersey Beat '62–'64").
+  - **Bracketed subtitles are ignored:** "Actual Life (April 14 – December 17 2020)", "Gold (Greatest Hits)".
+  - A printed title of 2+ words that **ends** the hit's title also passes ("Flower Boy" in "Scum Fuck Flower Boy").
+- **Telling words must be printed** for a hit that has them: christmas, live, remix(es), instrumental, karaoke, acoustic, unplugged. "Sing Along With Mitch" once matched the Christmas album.
+- **Prefer albums over 7" singles** ("Lonely Boy" picked the single).
+- **Taste reasons use the printed artist only.** "Moog Plays The Beatles" once said "You have 11 releases by The Beatles". Artist reasons use whole-word matches ("Sing" isn't Sting, "Busters" isn't Guster) and skip placeholders such as Various or Unknown Artist.
+- **Pressing honesty:** a pressing counts as known only when a printed catalogue number or barcode pins it (`pinsPressing`), or a sticker colour singles it out. Otherwise the row shows just the format and the price line names the guessed pressing.
+- The **Bad** case: the front alone can't tell a 1987 original from a 2015 reissue unless a hype sticker shows the catalogue number. A back-cover barcode photo pins it.
+
+### Coloured vinyl (`VinylColour.swift`), the newest feature
+Christine hunts colour variants: "one of the best most helpful things".
+- **Gemini reads colour from stickers or cover text,** or a disc visible through a clear sleeve, into `SeenItem.variant`. It doesn't guess from artwork.
+- `VinylColour.seen` parses that text:
+  - `.named(words)` for a specific colour ("beer bottle translucent", "caudal blue");
+  - `.anyColour` for just "coloured vinyl";
+  - `.none` for nothing.
+  - "Black vinyl" doesn't count as a colour.
+- **The colour from Discogs:** collection and wantlist downloads keep the format **free text** (where the colour lives). Search results and `masterVersions` also carry it.
+- `fit(seen, formats)`: the share of named words in the release's colour text. `isColoured`: anything other than plain black (picture discs count; "Mixed" doesn't).
+- **"You have it on black. This one's Coke Bottle Clear."**
+  - If she owns the album but no copy fits the sticker colour, `checkSeen` sets `ownedInOtherColour` and leaves the item unmatched.
+  - The advisor finds that colour pressing (from search hits, or one extra `masterVersions` call) and makes it a **pick** (+60, reason first).
+  - If it turns out she owns that exact release, it's "You have it". If Discogs can't find the variant, it falls back to "You have it, another pressing".
+- **Wantlist by colour** (`wantNote`): "The Red Translucent one you want!", "You want the red one. This one isn't.", "Check the colour." These apply only when every wantlist entry for the album is coloured; otherwise any pressing will do.
+- **Taste:** `TasteProfile.colouredShare` (the coloured share of her vinyl, with at least 10 vinyl records) gives "Coloured vinyl, like 40% of your records" when it's at least 10%. **My crate** has a "Coloured vinyl" row under Formats.
+- **Release details:** shows the release's colour, and lists the album's colour variants, most wanted first. Each has a colour dot, "You have this one" or "On your wantlist", and switches the release on tap.
+- **Unverified against live Discogs:**
+  - That `/masters/{id}/versions` puts the colour text in its `format` string. If the variants list is empty on the phone, check this first.
+  - That search results include colour text in `format`.
+
+---
+
+## 7. Code map
+
+```
+Packages/CatalogCore/Sources/CatalogCore/
+  Library.swift        DiscogsItem, Library (+version), Ownership, SpineResult, LibraryIndex (match, checkSeen,
+                       checkSpines, ownership, offline search), Text helpers (stopwords, generic, tokens, coverage)
+  Taste.swift          TasteProfile, ShelfFinding, Recommender (score, plausible, pinsPressing, lookupQueries,
+                       isAlbum, volume), ShelfAdvisor (advise, colourVariant)
+  VinylColour.swift    Colour words, Seen, fit, isColoured, describe, upgradeReason, wantNote
+  GeminiPhotoReader.swift  GeminiClient, GeminiPhotoReader, SeenItem (+variant), SeenItems (whole-photo read)
+  Identifier.swift     DiscogsSearching protocol; exact-pressing identification for Add (free pass, then readers,
+                       then questions)
+  Matcher.swift        Scores candidate pressings (barcode, catno, runout, label, country, format, year);
+                       picks the next question
+  Evidence.swift       Evidence, Candidate, Question, Norm (key, digits, gtin)
+  ItemCheck.swift      Single-item verdict (barcode, then library, then Gemini read, then Discogs)
+  Haul.swift           Box, HaulLayout (regions from rectangles, barcodes, text), HaulIdentifier
+  CoverText.swift      Cover text to search queries and catalogue-number guesses
+  CrateStats.swift     Stats for My crate (formats, decades, added, doubles, milestone, filters)
+  DiscogsClient.swift  All Discogs calls and parsing (candidate, libraryItem, version, summary), MarketPrice
+  PhotoReader.swift, TastePicker.swift, AnthropicClient.swift   Optional Claude pieces
+  RateLimiter.swift, HTTP.swift, JSONValue.swift, DisplayName.swift
+DiscogsCataloguer/
+  App/DiscogsCataloguerApp.swift   Tabs (Check, Add, My crate, Settings), splash overlay, background loading
+  Services/  AppSettings (keys, reader order), LibraryStore (library, index, profile, stats, refresh),
+             CheckHistory (saved checks, offline finish), PriceBook, ImageTools (Vision, Gemini JPEG,
+             haul read), AppleIntelligence, IdentifyViewModel, Keychain
+  Views/     CheckView (home, ShelfSession, results, rows, PhotoTag, barcode check), ScanView (Add),
+             IdentifyView, HaulView, ReleaseSheet (details + colour variants), AddToCollectionSheet,
+             SearchViews, PhotoViewer (zoom, pink outline, drag down to close), CrateStatsView (My crate),
+             HistoryView, RecordCornerReveal + StereoView (hidden illustration), CrateDigSplash,
+             CoverBanner, SleeveArt (generated placeholder sleeves), Theme, SettingsView
+design/      App icon SVGs (neon cassette face)
+```
+
+---
+
+## 8. Design language and copy
+
+- **Theme** (`Theme.swift`), warm and personal, taken from her music corner:
+  - background FBF6EE / dark 141114; card FFFFFF / 221C22; raised F3ECE2 / 2C242C;
+  - accent pink E0357F / FF4FA3; wanted gold C99700 / FFD23F; owned green 2FA57A / 7EE0B5; other pressing teal 1C9AA3 / 3FE0E8;
+  - rounded system font (`.fontDesign(.rounded)`), `.crateBackground()`, `.jCard()` (small spaced caps for metadata), `WantedGlow` (gold shimmer on wantlist rows, respects Reduce Motion).
+- **Icon:** a neon cassette face (pink shell, cyan reel eyes, yellow smile), with light, dark and tinted versions.
+- **Opening:** `CrateDigSplash` flips through sleeves of her top artists (never t.A.T.u.), then pulls one up. Tap to skip; Reduce Motion gives a still frame. The collection loads in the background meanwhile.
+- **The record corner** (`StereoView`): an illustration of her real wall:
+  - framed print of a woman holding a red record;
+  - blue neon record sign;
+  - pink marbled record clock with live hands;
+  - neon DJ cat (white outline, yellow headphones, pink body, cyan decks);
+  - "NOW PLAYING" ledge with a random LP from her collection, a CD ledge with a random CD;
+  - pink CD player, turntable on a black cube shelf, crates of records, speaker bar, gold disc, guitar, preamp.
+
+  It's hidden: on My crate she **pulls past the bottom and holds** (iOS 18+, `onScrollGeometryChange`; thresholds quiet 40, reach 120, hold 0.8 s; `onScrollPhaseChange` doesn't report for List). A record rises from a sleeve with a progress ring, then a full-screen reveal. On iOS 17 it's a plain section. Tap the wall to shuffle; tap a record for its details. It must stay an impression of **her own** setup, not a copy of anyone's artwork.
+- **Copy rules** (from the UX copy pass): plain, warm, specific; sentence case; action labels say what happens.
+  - Headings and labels: "Do I have it?", "Check a photo", "Photos & screenshots".
+  - Summary line: "N found · N you have · N picks". Sections: On your wantlist / Picks for you / You have these / Also in the photos.
+  - Ownership: "You have it", "You have it, another pressing", "You have it on CD, not vinyl" (formats lower case except CD and DVD).
+  - Lookups: "Not found on Discogs. Tap to search.", "Not sure what this is. Tap to name it."
+  - Release screen: "Showing the CD release". Buttons: "Bought it: add to collection", "Not today: add to wantlist".
+- **Result rows:** at most 2 reasons per pick; a pressing line ("VINYL · 1987 · EPC 450290 1"); a price line with a tag icon; "Read as …" only when the read differs from the match; a **Photo N** tag ("Which one" for a single photo with two copies) that opens the photo with that item outlined in pink.
+
+---
+
+## 9. Open work and ideas (not started unless noted)
+
+1. **Whole-app UX audit and simplifying pass.** Agreed in principle. The owner will record short walkthroughs of the main flows: one check from photo to results, adding a record, and scrolling My crate with a tap into a detail page or two. Use the design-critique and ux-copy skills against the code plus those recordings. Aim to remove and simplify, not add.
+2. **Verify coloured vinyl on real data:** the variants list, sticker reads, and "You have it on black" picks (see the unverified items in section 6).
+3. **Offline queue for "Bought it" and "Add to wantlist" taps** made with no signal. Suggested in early feedback; today only *checks* finish offline, while add/want actions need signal.
+4. **Colour-coded boxes over the whole shelf photo** (green owned, gold pick, grey unknown). Early idea. Today the viewer outlines one item at a time.
+5. **Countries in My crate** via a slow background fill (section 5). Offered, never requested.
+6. **Sharper NOW PLAYING cover** (Discogs thumbnails can be soft).
+7. **TestFlight / installing without Xcode:** needs the paid Apple Developer Program and an App Store Connect API key in CI. Not set up.
+8. Ideas raised and declined or deferred: GitHub Copilot (overlaps with this workflow; skipped); a GitHub release (no installable file without signing).
