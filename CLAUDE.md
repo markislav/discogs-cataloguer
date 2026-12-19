@@ -36,7 +36,7 @@ What it does today:
   - **Exclude t.A.T.u. from the opening splash** (they're the owner's records, not hers).
   - Australian English in copy is fine (colour, catalogue).
   - Keep the UI warm and personal, not a developer utility.
-- He has asked whether things are getting too convoluted. The answer was: every feature still serves "photograph it, then see what she owns, wants or would love", but **screens getting crowded is the risk.** Prefer simplifying and trimming over adding. A **simplifying pass / whole-app UX audit** is planned (see section 9).
+- He has asked whether things are getting too convoluted. The answer was: every feature still serves "photograph it, then see what she owns, wants or would love", but **screens getting crowded is the risk.** Prefer simplifying and trimming over adding. A **simplifying pass / whole-app UX audit** is planned (see section 10).
 
 ---
 
@@ -226,7 +226,16 @@ design/      App icon SVGs (neon cassette face)
 
 ---
 
-## 9. Open work and ideas (not started unless noted)
+## 9. The journey log
+
+The owner wants to present the whole development story once the app is finished. **`docs/JOURNEY.md`** tells it chapter by chapter. After each milestone, add a chapter:
+- the request in the owner's own words;
+- what was built, with commit hashes;
+- what real-world testing taught.
+
+Update "By the numbers" (commits, tests, finds). Keep personal details out, because the repo is public. The full raw conversation was exported for the owner privately; it isn't in the repo.
+
+## 10. Open work and ideas (not started unless noted)
 
 1. **Whole-app UX audit and simplifying pass.** Agreed in principle. The owner will record short walkthroughs of the main flows: one check from photo to results, adding a record, and scrolling My crate with a tap into a detail page or two. Use the design-critique and ux-copy skills against the code plus those recordings. Aim to remove and simplify, not add.
 2. **Verify coloured vinyl on real data:** the variants list, sticker reads, and "You have it on black" picks (see the unverified items in section 6).
