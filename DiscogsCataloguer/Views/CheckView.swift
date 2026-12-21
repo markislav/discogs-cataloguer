@@ -17,6 +17,8 @@ struct CheckView: View {
     @State private var shelf: ShelfSession?
     @State private var query = ""
     @State private var openRelease: ReleaseRef?
+    /// A photo from another app, opened as a new check as soon as it arrives.
+    @Binding var handedOver: CapturedPhoto?
 
     var body: some View {
         NavigationStack {
@@ -91,6 +93,15 @@ struct CheckView: View {
                 ShelfCheckView(session: session)
             }
             .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
+            .onChange(of: handedOver?.id, initial: true) {
+                // With no collection downloaded there's nothing to check against; the screen says so.
+                guard let photo = handedOver, !store.isEmpty else { return }
+                handedOver = nil
+                showCamera = false
+                showScanner = false
+                openRelease = nil
+                open(ShelfSession(first: photo))
+            }
             .alert("Tips for good photos", isPresented: $showTips) {
                 Button("Got it", role: .cancel) {}
             } message: {

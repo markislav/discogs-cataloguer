@@ -27,19 +27,28 @@ struct RootView: View {
     @Environment(Connectivity.self) private var connectivity
     @Environment(\.scenePhase) private var scenePhase
     @State private var splashDone = false
+    @State private var tab = Tab.check
+    /// A photo handed over by another app, waiting for the Check tab to open it.
+    @State private var handedOver: CapturedPhoto?
+
+    private enum Tab { case check, add, crate, settings }
 
     var body: some View {
-        TabView {
-            CheckView()
+        TabView(selection: $tab) {
+            CheckView(handedOver: $handedOver)
                 .tabItem { Label("Check", systemImage: "checklist") }
                 .badge(history.unseenCount)
+                .tag(Tab.check)
             ScanView()
                 .tabItem { Label("Add", systemImage: "camera.viewfinder") }
+                .tag(Tab.add)
             HistoryView()
                 .tabItem { Label("My crate", systemImage: "square.stack.3d.up") }
+                .tag(Tab.crate)
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .badge(settings.isConfigured ? 0 : 1)
+                .tag(Tab.settings)
         }
         .tint(Theme.accent)
         .fontDesign(.rounded)
@@ -48,6 +57,15 @@ struct RootView: View {
             if !(splashDone && library.loaded) {
                 CrateDigSplash { withAnimation(.easeOut(duration: 0.35)) { splashDone = true } }
                     .transition(.opacity)
+            }
+        }
+        .onOpenURL { url in
+            guard PhotoHandoff.accepts(url), let photo = PhotoHandoff.take() else { return }
+            tab = .check
+            Task {
+                // A check needs the saved collection; on a cold start it may still be loading.
+                await library.loadSaved()
+                handedOver = photo
             }
         }
         .task {

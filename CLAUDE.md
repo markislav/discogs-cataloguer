@@ -61,6 +61,9 @@ What it does today:
 - **Repo settings can't be changed through the session proxy** (visibility, description). Give the owner the text and the steps instead.
 - **Network:** `api.discogs.com` and Gemini aren't reachable from the cloud container, and Discogs search needs her token anyway. You can't test against live APIs; write tests with stub `DiscogsSearching` implementations and realistic Discogs-shaped data.
 
+### Photos from another app
+`christinescrate://check-photo` (declared in `LaunchInfo.plist`) opens Check with the photo on the clipboard as a new check. The link carries no data, and iOS asks before Crate can paste. The traffic is one way: Crate gets no resale or price features from it (section 1). **Not yet tried on a phone.**
+
 ### Gotchas that have bitten before
 - **`Content` name clash:** CatalogCore exports `public enum Content` (AnthropicClient). Any `ViewModifier` in a file that imports CatalogCore must write `func body(content: Self.Content)`.
 - **Apple's `LibraryItem` clash:** the library model is called `DiscogsItem` for this reason.
@@ -187,8 +190,8 @@ Packages/CatalogCore/Sources/CatalogCore/
 DiscogsCataloguer/
   App/DiscogsCataloguerApp.swift   Tabs (Check, Add, My crate, Settings), splash overlay, background loading
   Services/  AppSettings (keys, reader order), LibraryStore (library, index, profile, stats, refresh),
-             CheckHistory (saved checks, offline finish), PriceBook, ImageTools (Vision, Gemini JPEG,
-             haul read), AppleIntelligence, IdentifyViewModel, Keychain
+             CheckHistory (saved checks, offline finish), PriceBook, PhotoHandoff (photo from another app),
+             ImageTools (Vision, Gemini JPEG, haul read), AppleIntelligence, IdentifyViewModel, Keychain
   Views/     CheckView (home, ShelfSession, results, rows, PhotoTag, barcode check), ScanView (Add),
              IdentifyView, HaulView, ReleaseSheet (details + colour variants), AddToCollectionSheet,
              SearchViews, PhotoViewer (zoom, pink outline, drag down to close), CrateStatsView (My crate),

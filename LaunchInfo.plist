@@ -7,5 +7,17 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
+	<!-- Lets the owner's other app hand over a photo: christinescrate://check-photo (see Services/PhotoHandoff.swift). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Check a photo</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>christinescrate</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
