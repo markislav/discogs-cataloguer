@@ -18,7 +18,8 @@ struct PhotoSourcePicker: ViewModifier {
             .confirmationDialog(request ?? "", isPresented: Binding(
                 get: { request != nil },
                 set: { if !$0 { request = nil } }
-            ), titleVisibility: .visible) {
+            // "Shelf" is the photo's own label for Check, not something to read as a menu title.
+            ), titleVisibility: request == "Shelf" ? .hidden : .visible) {
                 Button("Take Photo") { pendingLabel = request ?? ""; request = nil; showCamera = true }
                 Button("Choose from Library") { pendingLabel = request ?? ""; request = nil; showLibrary = true }
                 Button("Cancel", role: .cancel) { request = nil }

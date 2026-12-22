@@ -260,6 +260,7 @@ final class ShelfSession: Identifiable, Hashable {
     private(set) var verdict: ItemVerdict?
     /// Show the one-item answer instead of shelf results.
     var showsSingleItem: Bool { verdict != nil && photos.count == 1 }
+    var isReading: Bool { if case .reading = phase { true } else { false } }
     @ObservationIgnored private var lines: [[TextLine]] = []
     /// The phone's own reading of each photo, so its finds can say which photo they're in.
     @ObservationIgnored private var linesByPhoto: [UUID: [[TextLine]]] = [:]
@@ -708,9 +709,11 @@ struct ShelfCheckView: View {
                 } footer: {
                     Text(v.source == .library
                          ? "Matched your collection on the phone. Tap for details."
-                         : "Tap to add it to the collection or wantlist. Checking more than one? Tap \"Add a photo\".")
+                         : "Tap for details.")
                 }
-            } else {
+            } else if !session.isReading {
+                // While the photo is being read there's nothing to show yet: empty "(0)" sections
+                // looked like a finished check that found nothing.
                 shelfSections
             }
         }
@@ -869,8 +872,8 @@ struct ShelfCheckView: View {
         let have = session.alreadyHaveAlbums.count
         let readCount = session.spines.count
         switch session.phase {
-        case .reading(let p):
-            ProgressView(value: p) { Text(session.photos.count > 1 ? "Reading \(session.photos.count) photos…" : "Reading the photo…").font(.subheadline) }
+        case .reading:
+            ReadingStatus(photos: session.photos.count)
         case let .lookingUp(done, total):
             ProgressView(value: Double(done), total: Double(max(total, 1))) {
                 Text("\(readCount) found · \(have) you have · looking up the rest (\(done) of \(total))")
@@ -1286,5 +1289,59 @@ struct LiveBarcodeScanner: UIViewControllerRepresentable {
                 if case .barcode(let barcode) = item, let payload = barcode.payloadStringValue { onBarcode(payload) }
             }
         }
+    }
+}
+
+/// Reading a photo takes a few seconds to most of a minute, and there's no honest percentage for
+/// it: the phone's own read is quick, then Gemini answers when it answers. A bar that filled and sat
+/// full looked stuck, so this moves without claiming how far along it is, and says so when it's slow.
+private struct ReadingStatus: View {
+    let photos: Int
+    @State private var slow = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(slow ? "Still reading…" : photos > 1 ? "Reading \(photos) photos…" : "Reading the photo…")
+                .font(.subheadline)
+                .contentTransition(.opacity)
+            SweepBar()
+            if slow {
+                Text("Big shelves take longer.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .animation(.easeInOut, value: slow)
+        .task {
+            try? await Task.sleep(for: .seconds(8))
+            slow = true
+        }
+    }
+}
+
+/// A thin bar with a pink segment sweeping across it, for waits with no known length.
+/// Reduce Motion gets a steady half-filled bar.
+private struct SweepBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.accent.opacity(0.18))
+                if reduceMotion {
+                    Capsule().fill(Theme.accent).frame(width: w * 0.5)
+                } else {
+                    TimelineView(.animation) { t in
+                        let phase = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+                        let segment = w * 0.3
+                        Capsule().fill(Theme.accent)
+                            .frame(width: segment)
+                            .offset(x: CGFloat(phase) * (w + segment) - segment)
+                    }
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 4)
+        .accessibilityLabel("Reading")
     }
 }

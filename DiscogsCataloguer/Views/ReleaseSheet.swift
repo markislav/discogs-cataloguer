@@ -74,7 +74,8 @@ struct ReleaseSheet: View {
                     }
 
                     if ref.alternatives.count > 1 {
-                        Section("\(ref.alternatives.count) pressings share this barcode") {
+                        // Not always from a barcode: a cover photo's search gives these too.
+                        Section("\(ref.alternatives.count) pressings it could be") {
                             ForEach(ref.alternatives) { c in
                                 Button { Task { await load(c.id) } } label: {
                                     HStack {
