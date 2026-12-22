@@ -152,6 +152,10 @@ public struct ShelfFinding: Identifiable, Sendable, Equatable, Codable {
     public var colour: String?
     /// Her copies of this album, when the photo shows a colour she doesn't have it in.
     public var ownedInOtherColour: [DiscogsItem]?
+    /// A pick only because it's in genres she collects a lot of, with nothing more specific.
+    /// Shown under the stronger picks as a maybe, not left out: she bought one of these.
+    public var genreOnly: Bool?
+    public var isMaybe: Bool { genreOnly == true && claudeReason == nil }
 
     /// A real release she doesn't have that suits her (or Claude picked it).
     public var isWorthALook: Bool { (release != nil && score >= Recommender.threshold) || claudeReason != nil }
@@ -161,12 +165,15 @@ public struct ShelfFinding: Identifiable, Sendable, Equatable, Codable {
 
 public enum Recommender {
     public static let threshold: Double = 25
+    /// Roles printed beside names, not part of them.
+    static let roleWords: Set<String> = ["conductor", "cond", "soloist", "piano", "violin", "soprano", "tenor"]
 
     /// Scores a spine she doesn't own. `release` is the Discogs match, if one was looked up.
     /// `seenArtist`: the artist Gemini read off the cover ("" when none was printed), so a title
     /// like "Moog Plays The Beatles" isn't taken for a Beatles record.
     public static func score(_ f: inout ShelfFinding, profile: TasteProfile, seenArtist: String? = nil) {
         var score = 0.0
+        var genrePoints = 0.0
         var reasons: [String] = []
         // She has the album, but this is a colour she doesn't have: the strongest reason of all.
         if let owned = f.ownedInOtherColour, !owned.isEmpty {
@@ -193,7 +200,8 @@ public enum Recommender {
             }
             let (share, matched) = profile.affinity(styles: r.styles, genres: r.genres)
             if share > 0, !matched.isEmpty {
-                score += min(30, share * 100)
+                genrePoints = min(30, share * 100)
+                score += genrePoints
                 if share >= 0.05 {
                     reasons.append("Your taste: \(matched.prefix(2).joined(separator: ", ")) (\(Int((share * 100).rounded()))% of your collection)")
                 }
@@ -210,6 +218,34 @@ public enum Recommender {
         }
         f.score = score
         f.reasons = reasons
+        f.genreOnly = score >= threshold && score - genrePoints < threshold
+    }
+
+    /// Splits "name = romanised name". Gemini is asked to use " = " only for one name printed in two
+    /// scripts, but has used it to join a conductor and orchestra ("Leopold Stokowski (Conductor) =
+    /// Los Angeles Philharmonic Orchestra"), which made the orchestra alone enough to match. So it only
+    /// counts as a romanisation when the first part isn't in Latin letters; otherwise both are names.
+    static func nameParts(_ text: String) -> (main: String, roman: String?) {
+        let parts = text.components(separatedBy: " = ")
+        guard parts.count > 1 else { return (text, nil) }
+        let latin = parts[0].unicodeScalars.filter { CharacterSet.letters.contains($0) }
+            .allSatisfy { $0.value < 0x250 }
+        return latin ? (parts.joined(separator: ", "), nil) : (parts[0], parts.dropFirst().joined(separator: " = "))
+    }
+
+    /// A conductor named on the cover: "Leopold Stokowski (Conductor)", "conducted by Zubin Mehta".
+    /// Returns the surname. The same orchestra under another conductor is a different recording.
+    static func conductor(in artist: String) -> String? {
+        let patterns = [#"([\p{L}.'’ -]+?)\s*\((?:conductor|cond\.?|dirigent|direction)\)"#,
+                        #"(?:conducted by|conductor:?|cond\.)\s+([\p{L}.'’ -]+)"#]
+        for p in patterns {
+            guard let re = try? NSRegularExpression(pattern: p, options: [.caseInsensitive]),
+                  let m = re.firstMatch(in: artist, range: NSRange(artist.startIndex..., in: artist)),
+                  let r = Range(m.range(at: 1), in: artist) else { continue }
+            let name = String(artist[r]).components(separatedBy: CharacterSet(charactersIn: ",&;/")).last ?? ""
+            if let surname = Text.tokens(name, dropStopwords: true).last(where: { $0.count >= 3 }) { return surname }
+        }
+        return nil
     }
 
     /// Does a Discogs search hit plausibly correspond to the spine text? (Free-text search is loose.)
@@ -269,9 +305,12 @@ public enum Recommender {
         let resultArtist = Text.tokens(parts.count > 1 ? parts[0] : "", dropStopwords: false)
         let resultTitle = Text.tokens(parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : c.title, dropStopwords: false)
         let all = resultArtist + resultTitle
-        let artist = Text.artistTokens(seen.artist.components(separatedBy: " = ").first ?? seen.artist)
-        let title = Text.tokens(seen.title.components(separatedBy: " = ").first ?? seen.title, dropStopwords: true)
-        let romanArtist = seen.artist.components(separatedBy: " = ").dropFirst().first.map { Text.artistTokens($0) } ?? []
+        let names = nameParts(seen.artist)
+        let artist = Text.artistTokens(names.main).filter { !Self.roleWords.contains($0) }
+        let title = Text.tokens(nameParts(seen.title).main, dropStopwords: true)
+        let romanArtist = names.roman.map { Text.artistTokens($0) } ?? []
+        // Same orchestra, different conductor: a different recording of the piece.
+        if let conductor = conductor(in: seen.artist), Text.coverage([conductor], in: all) < 1 { return false }
         // "Billy Field" isn't "Billy Joel": a one- or two-word name must match in full.
         let need = artist.count <= 2 ? 1.0 : 0.67
         let compilation = artist.isEmpty || Set(artist).isSubset(of: ["various", "artists"])
@@ -346,8 +385,10 @@ public enum Recommender {
         var out: [[String: String]] = []
         let catno = seen.catno.trimmingCharacters(in: .whitespaces)
         if Norm.key(catno).count >= 4, Norm.digits(catno).count >= 2 { out.append(["catno": catno]) }
-        let artist = seen.artist.components(separatedBy: " = ")
-        let title = seen.title.components(separatedBy: " = ")
+        let a = nameParts(seen.artist), t = nameParts(seen.title)
+        let artist = [a.main.replacingOccurrences(of: #"\s*\((?:conductor|cond\.?)\)"#, with: "", options: [.regularExpression, .caseInsensitive])]
+            + (a.roman.map { [$0] } ?? [])
+        let title = [t.main] + (t.roman.map { [$0] } ?? [])
         out.append(["q": [artist[0], title[0]].filter { !$0.isEmpty }.joined(separator: " ")])
         if artist.count > 1 || title.count > 1 {
             out.append(["q": [artist.last!, title.last!].filter { !$0.isEmpty }.joined(separator: " ")])

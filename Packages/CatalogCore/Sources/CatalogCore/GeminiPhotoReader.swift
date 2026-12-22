@@ -186,7 +186,8 @@ public struct SeenItems: Sendable {
     public init(client: GeminiClient) { self.client = client }
 
     static let scriptRule = "Artist and title may be in any language or script: give them exactly as printed "
-        + "(for example Chinese characters), and if a romanised name is also printed, give it after \" = \"."
+        + "(for example Chinese characters), and if a romanised name is also printed, give it after \" = \". Use \" = \" only for that: join several "
+        + "performers with \", \" and keep a printed role in brackets, as in \"Leopold Stokowski (Conductor), Los Angeles Philharmonic Orchestra\"."
 
     static let schema: JSONValue = [
         "type": "OBJECT",

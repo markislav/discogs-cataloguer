@@ -51,7 +51,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **86 tests, all passing.** Keep it that way.
+  At the time of writing: **89 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -141,6 +141,9 @@ Most of these came from real photos the owner tested. **Don't loosen a rule with
   - A printed title of 2+ words that **ends** the hit's title also passes ("Flower Boy" in "Scum Fuck Flower Boy").
 - **Telling words must be printed** for a hit that has them: christmas, live, remix(es), instrumental, karaoke, acoustic, unplugged. "Sing Along With Mitch" once matched the Christmas album.
 - **Prefer albums over 7" singles** ("Lonely Boy" picked the single).
+- **Conductors must match.** A conductor printed on the cover ("Leopold Stokowski (Conductor)") must be in the hit: the same orchestra under Zubin Mehta is a different recording of The Planets.
+- **" = " means a romanised name only when the first part isn't Latin script.** Gemini once joined conductor and orchestra with " = ", so the orchestra alone matched. `nameParts` treats Latin " = " as two performers.
+- **Genre alone makes a "maybe", not a pick.** A genre share used to be enough on its own (any rock record, with rock at 30% of her collection). It isn't dropped, because she bought one (The Ripoffs' Beatles soundalike), but `isMaybe` picks sort last under "Maybe: in genres you collect". Learning from what she buys ("Bought it" taps) is the better long-term answer; not started.
 - **Taste reasons use the printed artist only.** "Moog Plays The Beatles" once said "You have 11 releases by The Beatles". Artist reasons use whole-word matches ("Sing" isn't Sting, "Busters" isn't Guster) and skip placeholders such as Various or Unknown Artist.
 - **Pressing honesty:** a pressing counts as known only when a printed catalogue number or barcode pins it (`pinsPressing`), or a sticker colour singles it out. Otherwise the row shows just the format and the price line names the guessed pressing.
 - The **Bad** case: the front alone can't tell a 1987 original from a 2015 reissue unless a hype sticker shows the catalogue number. A back-cover barcode photo pins it.

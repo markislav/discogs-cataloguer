@@ -417,7 +417,8 @@ final class ShelfSession: Identifiable, Hashable {
     }
     var worthALook: [ShelfFinding] {
         findings.filter { $0.ownership == .notOwned && $0.isWorthALook }
-            .sorted { ($0.claudeReason != nil ? 1 : 0, $0.score) > ($1.claudeReason != nil ? 1 : 0, $1.score) }
+            // Specific reasons first; picks only in her usual genres go last, as maybes.
+            .sorted { ($0.isMaybe ? 0 : 1, $0.claudeReason != nil ? 1 : 0, $0.score) > ($1.isMaybe ? 0 : 1, $1.claudeReason != nil ? 1 : 0, $1.score) }
     }
     var alreadyHave: [(text: String, items: [DiscogsItem], otherPressing: Bool, spine: Int)] {
         spines.filter { !$0.owned.isEmpty }.map { ($0.text, $0.owned, false, $0.id) }
@@ -782,6 +783,10 @@ struct ShelfCheckView: View {
             }
             // The section says these are picks, so rows skip the badge unless it adds something.
             ForEach(session.worthALook) { f in
+                if f.isMaybe, f.id == session.worthALook.first(where: \.isMaybe)?.id {
+                    Text("Maybe: in genres you collect")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                }
                 FindingRow(title: f.release?.displayTitle ?? f.spineText, thumb: f.release?.thumbURL,
                            badge: f.collectible && f.reasons.count == 1 ? .pick : nil,
                            badgeText: "Collectors want this",
