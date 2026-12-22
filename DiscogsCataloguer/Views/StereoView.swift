@@ -244,7 +244,7 @@ struct StereoView: View {
 
     private var nowPlayingLedge: some View {
         VStack(spacing: 3) {
-            CoverImage(url: nowPlaying?.thumb.flatMap(URL.init(string:)), title: nowPlaying?.displayTitle ?? "Now playing",
+            CoverImage(url: nowPlaying?.largeCover.flatMap(URL.init(string:)), title: nowPlaying?.displayTitle ?? "Now playing",
                        size: 112, cornerRadius: 2)
                 .id(nowPlaying?.id)
                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))

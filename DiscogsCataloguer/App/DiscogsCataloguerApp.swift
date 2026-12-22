@@ -30,6 +30,8 @@ struct RootView: View {
     @State private var tab = Tab.check
     /// A photo handed over by another app, waiting for the Check tab to open it.
     @State private var handedOver: CapturedPhoto?
+    /// Why a handed-over photo couldn't open straight away.
+    @State private var handoffNote: HandoffNote?
 
     private enum Tab { case check, add, crate, settings }
 
@@ -60,13 +62,20 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
-            guard PhotoHandoff.accepts(url), let photo = PhotoHandoff.take() else { return }
+            guard PhotoHandoff.accepts(url) else { return }
             tab = .check
+            // Nothing on the clipboard, or she tapped Don't Allow Paste.
+            guard let photo = PhotoHandoff.take() else { handoffNote = .noPhoto; return }
             Task {
                 // A check needs the saved collection; on a cold start it may still be loading.
                 await library.loadSaved()
                 handedOver = photo
+                // Check opens it as soon as the collection is there; say so while it waits.
+                if library.isEmpty { handoffNote = .waiting }
             }
+        }
+        .alert(item: $handoffNote) { note in
+            Alert(title: Text(note.title), message: Text(note.message), dismissButton: .cancel(Text("OK")))
         }
         .task {
             async let collection: Void = library.loadSaved()
@@ -90,5 +99,23 @@ struct RootView: View {
         guard connectivity.isOnline else { return }
         await library.syncIfStale(settings)
         await history.resumeWaiting(store: library, settings: settings)
+    }
+}
+
+/// What to tell her when a photo from another app can't be checked yet.
+private enum HandoffNote: Identifiable {
+    case noPhoto, waiting
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .noPhoto: "No photo came through"
+        case .waiting: "Your photo is waiting"
+        }
+    }
+    var message: String {
+        switch self {
+        case .noPhoto: "Crate checks the photo on your clipboard. Copy the photo again and send it to Crate, then tap Allow Paste."
+        case .waiting: "It'll open in Check once your collection has downloaded."
+        }
     }
 }

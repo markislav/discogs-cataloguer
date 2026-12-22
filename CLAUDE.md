@@ -51,7 +51,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **85 tests, all passing.** Keep it that way.
+  At the time of writing: **86 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -62,7 +62,10 @@ What it does today:
 - **Network:** `api.discogs.com` and Gemini aren't reachable from the cloud container, and Discogs search needs her token anyway. You can't test against live APIs; write tests with stub `DiscogsSearching` implementations and realistic Discogs-shaped data.
 
 ### Photos from another app
-`christinescrate://check-photo` (declared in `LaunchInfo.plist`) opens Check with the photo on the clipboard as a new check. The link carries no data, and iOS asks before Crate can paste. The traffic is one way: Crate gets no resale or price features from it (section 1). **Not yet tried on a phone.**
+`christinescrate://check-photo` (declared in `LaunchInfo.plist`) opens Check with the photo on the clipboard as a new check. The link carries no data, and iOS asks before Crate can paste. The traffic is one way: Crate gets no resale or price features from it (section 1). If the clipboard has no photo (or she denies the paste) an alert says so. A photo that arrives before the collection has downloaded waits, with an alert, and opens once it has. **Not yet tried on a phone.**
+
+### Cover sizes
+`DiscogsItem.thumb` is Discogs' 150 px thumbnail; `cover` is the full-size `cover_image` (Library version 3). Use `largeCover` (cover, else thumb) for anything bigger than a list row: the splash sleeves, NOW PLAYING, the big My crate tiles. Keep `thumb` for rows and the banner, where full size would only cost data. The splash pre-fetches its covers when it picks them, so the next opening is sharp.
 
 ### Gotchas that have bitten before
 - **`Content` name clash:** CatalogCore exports `public enum Content` (AnthropicClient). Any `ViewModifier` in a file that imports CatalogCore must write `func body(content: Self.Content)`.
@@ -97,7 +100,7 @@ All keys live in the **Keychain**. Never commit or log keys.
 
 - Auth is a personal access token (`Authorization: Discogs token=…`), from discogs.com → Settings → Developers. The **60 requests a minute** limit counts over a rolling minute.
 - **One shared throttle:** `DiscogsClient.limiter = RateLimiter(capacity: 8, perSecond: 0.85)`, so it stays under 60 in any minute. It was 20 / 0.95, which let a 54-record listing run into refusals. A 429 is retried with backoff. In the advisor, **a failed search moves on to the next query** (`continue`) instead of giving up, so a busy moment doesn't become "Not found".
-- **Her library on the phone:** the collection (folder 0) and wantlist are downloaded and saved to `library.json`, and refreshed when older than 12 hours, **or when `Library.version` is below `Library.currentVersion` (now 2: the download keeps vinyl colour text)**. Bump the version whenever the download starts keeping something new. Records added from the app are recorded straight away (`recordAdded`).
+- **Her library on the phone:** the collection (folder 0) and wantlist are downloaded and saved to `library.json`, and refreshed when older than 12 hours, **or when `Library.version` is below `Library.currentVersion` (now 3: 2 kept vinyl colour text, 3 keeps full-size covers)**. Bump the version whenever the download starts keeping something new. Records added from the app are recorded straight away (`recordAdded`).
 - **Endpoints in use:**
   - `/database/search` (q, catno, barcode, format, per_page). Results carry master_id, genre, style, community have/want, and a `format` array.
   - `/releases/{id}`; `/masters/{id}/versions?format=Vinyl` (colour variants).
@@ -245,6 +248,6 @@ Update "By the numbers" (commits, tests, finds). Keep personal details out, beca
 3. **Offline queue for "Bought it" and "Add to wantlist" taps** made with no signal. Suggested in early feedback; today only *checks* finish offline, while add/want actions need signal.
 4. **Colour-coded boxes over the whole shelf photo** (green owned, gold pick, grey unknown). Early idea. Today the viewer outlines one item at a time.
 5. **Countries in My crate** via a slow background fill (section 5). Offered, never requested.
-6. **Sharper NOW PLAYING cover** (Discogs thumbnails can be soft).
+6. ~~Sharper NOW PLAYING cover~~ Done: full-size covers (see Cover sizes).
 7. **TestFlight / installing without Xcode:** needs the paid Apple Developer Program and an App Store Connect API key in CI. Not set up.
 8. Ideas raised and declined or deferred: GitHub Copilot (overlaps with this workflow; skipped); a GitHub release (no installable file without signing).

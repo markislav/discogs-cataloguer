@@ -14,6 +14,8 @@ public struct DiscogsItem: Codable, Sendable, Hashable, Identifiable {
     public let formats: [String]       // e.g. ["CD", "Album"]
     public let catnos: [String]
     public let thumb: String?
+    /// The full-size cover (Discogs' cover_image). Thumbnails are 150 px and go soft when shown big.
+    public var cover: String?
     public var labels: [String] = []
     public var genres: [String] = []
     public var styles: [String] = []
@@ -24,17 +26,21 @@ public struct DiscogsItem: Codable, Sendable, Hashable, Identifiable {
     /// A coloured vinyl pressing, by Discogs' format text.
     public var isColouredVinyl: Bool { VinylColour.isColoured(formats) }
     public var primaryFormat: String { formats.first ?? "?" }
+    /// The sharpest cover we have, for anything shown larger than a list row.
+    public var largeCover: String? { cover ?? thumb }
 
     public init(kind: Kind, releaseId: Int, masterId: Int?, artist: String, title: String, year: Int?,
                 formats: [String], catnos: [String], thumb: String?,
-                labels: [String] = [], genres: [String] = [], styles: [String] = [], added: String? = nil) {
+                labels: [String] = [], genres: [String] = [], styles: [String] = [], added: String? = nil,
+                cover: String? = nil) {
         self.kind = kind; self.releaseId = releaseId; self.masterId = masterId; self.artist = artist
         self.title = title; self.year = year; self.formats = formats; self.catnos = catnos; self.thumb = thumb
         self.labels = labels; self.genres = genres; self.styles = styles; self.added = added
+        self.cover = cover
     }
 
     enum CodingKeys: String, CodingKey {
-        case kind, releaseId, masterId, artist, title, year, formats, catnos, thumb, labels, genres, styles, added
+        case kind, releaseId, masterId, artist, title, year, formats, catnos, thumb, cover, labels, genres, styles, added
     }
 
     /// Tolerates caches saved by older versions (no labels/genres/styles).
@@ -49,6 +55,7 @@ public struct DiscogsItem: Codable, Sendable, Hashable, Identifiable {
         formats = try c.decodeIfPresent([String].self, forKey: .formats) ?? []
         catnos = try c.decodeIfPresent([String].self, forKey: .catnos) ?? []
         thumb = try c.decodeIfPresent(String.self, forKey: .thumb)
+        cover = try c.decodeIfPresent(String.self, forKey: .cover)
         labels = try c.decodeIfPresent([String].self, forKey: .labels) ?? []
         genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
         styles = try c.decodeIfPresent([String].self, forKey: .styles) ?? []
@@ -60,9 +67,9 @@ public struct Library: Codable, Sendable {
     public var username: String
     public var items: [DiscogsItem]
     public var syncedAt: Date?
-    /// What the download kept. 2: vinyl colour text. An older copy is downloaded again.
+    /// What the download kept. 2: vinyl colour text. 3: full-size covers. An older copy is downloaded again.
     public var version: Int?
-    public static let currentVersion = 2
+    public static let currentVersion = 3
     public init(username: String = "", items: [DiscogsItem] = [], syncedAt: Date? = nil, version: Int? = nil) {
         self.username = username; self.items = items; self.syncedAt = syncedAt; self.version = version
     }

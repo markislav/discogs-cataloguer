@@ -299,7 +299,9 @@ public actor DiscogsClient {
                            labels: (b["labels"]?.array ?? []).compactMap { $0["name"]?.string },
                            genres: b["genres"]?.stringArray ?? [],
                            styles: b["styles"]?.stringArray ?? [],
-                           added: r["date_added"]?.string)
+                           added: r["date_added"]?.string,
+                           // Discogs gives a spacer image when a release has no cover.
+                           cover: b["cover_image"]?.string.flatMap { $0.isEmpty || $0.contains("spacer.gif") ? nil : $0 })
     }
 
     static func summary(_ r: JSONValue) -> ReleaseSummary {

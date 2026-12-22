@@ -61,7 +61,7 @@ struct CrateStatsView: View {
                             ForEach(wants) { want in
                                 Button { openRelease = ReleaseRef(releaseId: want.releaseId) } label: {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        CoverImage(url: want.thumb.flatMap(URL.init(string:)), title: want.displayTitle, size: 96)
+                                        CoverImage(url: want.largeCover.flatMap(URL.init(string:)), title: want.displayTitle, size: 96)
                                         Text(DisplayName.clean(want.title)).font(.caption.weight(.semibold)).lineLimit(1)
                                         Text(DisplayName.clean(want.artist)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                     }
@@ -169,7 +169,7 @@ struct CrateStatsView: View {
                             ForEach(stats.duplicates) { d in
                                 Button { openRelease = ReleaseRef(releaseId: d.item.releaseId) } label: {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        CoverImage(url: d.item.thumb.flatMap(URL.init(string:)), title: d.item.displayTitle, size: 96)
+                                        CoverImage(url: d.item.largeCover.flatMap(URL.init(string:)), title: d.item.displayTitle, size: 96)
                                             .overlay(alignment: .topTrailing) {
                                                 Text("×\(d.copies)").font(.caption.weight(.heavy))
                                                     .foregroundStyle(.white)
@@ -308,7 +308,7 @@ struct RecordListView: View {
                     ForEach(items) { item in
                         Button { openRelease = ReleaseRef(releaseId: item.releaseId) } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 104, cornerRadius: 8)
+                                CoverImage(url: item.largeCover.flatMap(URL.init(string:)), title: item.displayTitle, size: 104, cornerRadius: 8)
                                     .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
                                 Text(DisplayName.clean(item.title)).font(.caption.weight(.semibold)).lineLimit(2)
                                 Text([CrateStats.format(of: item.formats), item.year.map(String.init)].compactMap { $0 }
@@ -352,7 +352,7 @@ struct RecordListView: View {
                 // A tilted collage of their covers behind the numbers.
                 HStack(spacing: -28) {
                     ForEach(Array(items.prefix(6).enumerated()), id: \.offset) { i, item in
-                        CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 110, cornerRadius: 8)
+                        CoverImage(url: item.largeCover.flatMap(URL.init(string:)), title: item.displayTitle, size: 110, cornerRadius: 8)
                             .rotationEffect(.degrees(Double((i * 7) % 5) * 3 - 6))
                             .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
                     }

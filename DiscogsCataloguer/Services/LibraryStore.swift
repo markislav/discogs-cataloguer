@@ -122,12 +122,16 @@ enum SplashCovers {
     static func remember(from items: [DiscogsItem], stats: CrateStats) {
         var covers: [Cover] = []
         for artist in stats.topArtists where !skipArtists.contains(artist.name.lowercased()) {
-            let theirs = CrateStats.items(items, matching: .artist(artist.name)).filter { !($0.thumb ?? "").isEmpty }
-            if let pick = theirs.randomElement(), let thumb = pick.thumb {
-                covers.append(Cover(url: thumb, title: pick.displayTitle))
+            let theirs = CrateStats.items(items, matching: .artist(artist.name)).filter { !($0.largeCover ?? "").isEmpty }
+            // Full size: a sleeve is 230 points wide, and a 150 px thumbnail goes soft at that size.
+            if let pick = theirs.randomElement(), let url = pick.largeCover {
+                covers.append(Cover(url: url, title: pick.displayTitle))
             }
             if covers.count == 7 { break }
         }
         if let data = try? JSONEncoder().encode(covers.shuffled()) { UserDefaults.standard.set(data, forKey: key) }
+        // Fetch them now so the next opening flips through sharp covers, not placeholders.
+        let urls = covers.compactMap { URL(string: $0.url) }
+        Task.detached(priority: .background) { for url in urls { _ = await CoverCache.shared.image(for: url) } }
     }
 }

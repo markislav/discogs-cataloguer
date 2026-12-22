@@ -93,21 +93,25 @@ struct CheckView: View {
                 ShelfCheckView(session: session)
             }
             .sheet(item: $openRelease) { ref in ReleaseSheet(ref: ref) }
-            .onChange(of: handedOver?.id, initial: true) {
-                // With no collection downloaded there's nothing to check against; the screen says so.
-                guard let photo = handedOver, !store.isEmpty else { return }
-                handedOver = nil
-                showCamera = false
-                showScanner = false
-                openRelease = nil
-                open(ShelfSession(first: photo))
-            }
+            .onChange(of: handedOver?.id, initial: true) { openHandedOver() }
+            // A photo that arrived before the collection had downloaded opens once it has.
+            .onChange(of: store.isEmpty) { openHandedOver() }
             .alert("Tips for good photos", isPresented: $showTips) {
                 Button("Got it", role: .cancel) {}
             } message: {
                 Text("Stand about an arm's length away and photograph half a shelf at a time. Avoid glare from shop lights, and hold the phone square to the shelf. For a single CD, a photo of the cover or the barcode works too. Checking a listing? Screenshot it and zoom in so each cover is clear. Several screenshots can go in one check.")
             }
         }
+    }
+
+    /// Opens a photo from another app as a new check, once there's a collection to check it against.
+    private func openHandedOver() {
+        guard let photo = handedOver, !store.isEmpty else { return }
+        handedOver = nil
+        showCamera = false
+        showScanner = false
+        openRelease = nil
+        open(ShelfSession(first: photo))
     }
 
     private func open(_ session: ShelfSession) {

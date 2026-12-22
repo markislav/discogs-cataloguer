@@ -121,4 +121,22 @@ final class VinylColourTests: XCTestCase {
         XCTAssertEqual(c.want, 300)
         XCTAssertEqual(c.year, "2025")
     }
+
+    /// The splash and NOW PLAYING show covers 230 points wide; the 150 px thumbnail went soft.
+    func testKeepsFullSizeCover() throws {
+        func item(_ extra: String) throws -> DiscogsItem {
+            let json = try JSONValue.parse(Data(("{\"id\":5,\"basic_information\":{\"id\":5,\"title\":\"T\",\"artists\":[{\"name\":\"A\"}]," + extra + "\"formats\":[],\"labels\":[]}}").utf8))
+            return try XCTUnwrap(DiscogsClient.libraryItem(json, kind: .collection))
+        }
+        let both = try item(#""thumb":"https://i.discogs.com/t.jpg","cover_image":"https://i.discogs.com/c.jpg","#)
+        XCTAssertEqual(both.largeCover, "https://i.discogs.com/c.jpg")
+        XCTAssertEqual(both.thumb, "https://i.discogs.com/t.jpg")
+        // No artwork: Discogs sends a spacer image, so fall back to the thumbnail.
+        let spacer = try item(#""thumb":"https://i.discogs.com/t.jpg","cover_image":"https://st.discogs.com/images/spacer.gif","#)
+        XCTAssertEqual(spacer.largeCover, "https://i.discogs.com/t.jpg")
+        // A library saved before covers were kept still loads.
+        let old = try JSONDecoder().decode(DiscogsItem.self, from: Data(#"{"kind":"collection","releaseId":1,"artist":"A","title":"T","thumb":"t"}"#.utf8))
+        XCTAssertNil(old.cover)
+        XCTAssertEqual(old.largeCover, "t")
+    }
 }
