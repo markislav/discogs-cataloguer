@@ -327,6 +327,14 @@ public enum Recommender {
             artistOK = Text.coverage(artist, in: all) >= need
                 || (!romanArtist.isEmpty && Text.coverage(romanArtist, in: all) >= need)
         }
+        // No title read: only a self-titled album by that same artist will do. "Eurythmics" alone
+        // matched "ShinyGrey - Why vs. Eurythmics", a remix 12" with the band in its title.
+        if title.isEmpty, !compilation {
+            let resultMain = Text.tokens(Self.withoutBrackets(parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : c.title),
+                                         dropStopwords: true)
+            guard Text.coverage(artist, in: resultArtist) >= need, !resultMain.isEmpty,
+                  Text.coverage(resultMain, in: artist) >= 1 else { return false }
+        }
         let titleOK = title.isEmpty ? Text.coverage(artist, in: resultTitle) >= 0.5 : Text.coverage(title, in: resultTitle) >= 0.5
         // And the other way: most of the result's title must be on the cover ("The Mersey Sound" isn't
         // "Mersey Beat '62-'64 (The Sound Of Liverpool)"). Generic words and numbers don't count.

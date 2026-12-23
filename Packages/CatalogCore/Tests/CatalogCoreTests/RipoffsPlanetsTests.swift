@@ -44,3 +44,18 @@ final class RipoffsPlanetsTests: XCTestCase {
         XCTAssertFalse(g.isMaybe)       // an artist she collects is a real reason
     }
 }
+
+/// A floor photo: ABBA's The Visitors and two Eurythmics covers, read with the band name only.
+final class ArtistOnlyReadTests: XCTestCase {
+    private func c(_ title: String) -> Candidate {
+        Candidate(id: 1, title: title, country: "", year: "", formats: ["Vinyl"], labels: [], catnos: [], identifiers: [])
+    }
+
+    func testBandNameAloneDoesNotPickAnAlbum() {
+        let seen = SeenItem(artist: "Eurythmics", title: "")
+        XCTAssertFalse(Recommender.plausible(c("ShinyGrey - Why vs. Eurythmics"), seen: seen))
+        XCTAssertFalse(Recommender.plausible(c("Eurythmics - Revenge"), seen: seen))
+        // A self-titled album is still fine.
+        XCTAssertTrue(Recommender.plausible(c("Eurythmics - Eurythmics"), seen: seen))
+    }
+}

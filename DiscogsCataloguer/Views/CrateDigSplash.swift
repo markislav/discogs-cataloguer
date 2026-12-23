@@ -93,14 +93,15 @@ struct CrateDigSplash: View {
             onFinished()
             return
         }
-        try? await Task.sleep(for: .seconds(0.25))
+        // Slow enough to see each cover go by (the owner asked for a little slower).
+        try? await Task.sleep(for: .seconds(0.4))
         for _ in 0..<(count - 1) {
-            withAnimation(.easeIn(duration: 0.16)) { flipped += 1 }
-            try? await Task.sleep(for: .seconds(0.17))
+            withAnimation(.easeIn(duration: 0.26)) { flipped += 1 }
+            try? await Task.sleep(for: .seconds(0.3))
         }
-        withAnimation(.spring(duration: 0.5, bounce: 0.3)) { pulled = true }
-        withAnimation(.easeOut(duration: 0.35).delay(0.15)) { showName = true }
-        try? await Task.sleep(for: .seconds(0.9))
+        withAnimation(.spring(duration: 0.6, bounce: 0.3)) { pulled = true }
+        withAnimation(.easeOut(duration: 0.4).delay(0.2)) { showName = true }
+        try? await Task.sleep(for: .seconds(1.3))
         onFinished()
     }
 }
