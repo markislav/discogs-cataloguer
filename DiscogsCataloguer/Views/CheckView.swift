@@ -831,7 +831,8 @@ struct ShelfCheckView: View {
                              fromArt: session.fromArt(h.spine),
                              photo: session.location(ofSpine: h.spine),
                              expanded: expandedOwned.contains(i),
-                             onPhoto: show) {
+                             onPhoto: show,
+                             onOpen: { openRelease = ReleaseRef(releaseId: $0) }) {
                         if expandedOwned.contains(i) { expandedOwned.remove(i) } else { expandedOwned.insert(i) }
                     }
                 }
@@ -936,11 +937,15 @@ private struct OwnedRow: View {
     var photo: (photo: Int, box: Box?)? = nil
     let expanded: Bool
     var onPhoto: ((photo: Int, box: Box?)) -> Void = { _ in }
+    /// Opens a copy's details (the first copy, or the one tapped in the expanded list).
+    var onOpen: (Int) -> Void = { _ in }
+    /// Shows or hides the list of her copies, when there's more than one.
     var onTap: () -> Void
 
     var body: some View {
+      VStack(alignment: .leading, spacing: 6) {
         HStack(alignment: .top, spacing: 8) {
-            Button(action: onTap) {
+            Button { onOpen(items[0].releaseId) } label: {
                 HStack(alignment: .top, spacing: 12) {
                     CoverImage(url: items[0].thumb.flatMap(URL.init(string:)), title: items[0].displayTitle, size: 44)
                     VStack(alignment: .leading, spacing: 3) {
@@ -950,19 +955,38 @@ private struct OwnedRow: View {
                                        text: formatNote ?? (otherPressing ? "You have it, another pressing" : "You have it"))
                         Text(CopiesLine.text(items)).jCard()
                         ReadAs(read: read, title: items[0].displayTitle)
-                        if expanded && items.count > 1 {
-                            ForEach(items, id: \.id) { Text("• " + $0.shortDescription).font(.caption2).foregroundStyle(.secondary) }
-                        }
                     }
                     Spacer(minLength: 0)
-                    if items.count > 1 {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption).foregroundStyle(.secondary)
-                    }
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .foregroundStyle(.primary)
+            if items.count > 1 {
+                Button(action: onTap) {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "Hide your copies" : "Show your copies")
+            }
             if let photo { PhotoTag(index: photo.photo) { onPhoto(photo) } }
         }
+        // Her copies, each opening its own pressing.
+        if expanded && items.count > 1 {
+            ForEach(items, id: \.id) { copy in
+                Button { onOpen(copy.releaseId) } label: {
+                    HStack(spacing: 4) {
+                        Text(copy.shortDescription)
+                        Image(systemName: "chevron.right").imageScale(.small)
+                    }
+                    .font(.caption).foregroundStyle(Theme.accent)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 56)
+            }
+        }
+      }
     }
 }
 
