@@ -22,6 +22,14 @@ struct ReleaseSheet: View {
     @State private var releaseId: Int
     @State private var summary: ReleaseSummary?
     @State private var ownedCopies = 0
+    /// She owns this exact release (from Discogs, or her collection on the phone when offline).
+    private var haveIt: Bool {
+        ownedCopies > 0 || owns(releaseId)
+    }
+    private func owns(_ id: Int) -> Bool {
+        if case .ownExact = library.index.ownership(releaseId: id, masterId: nil) { return true }
+        return false
+    }
     @State private var error: String?
     @State private var addingToCollection = false
     @State private var wantState: WantState = .idle
@@ -54,10 +62,18 @@ struct ReleaseSheet: View {
                             // release hard to miss before it's added.
                             let format = summary.formats.first?.components(separatedBy: ",").first?
                                 .trimmingCharacters(in: .whitespaces) ?? ""
-                            if !format.isEmpty {
-                                Label("Showing the \(format) release", systemImage: formatIcon(format))
+                            if haveIt {
+                                // She owns this exact release: say that first, not "Bought it".
+                                Label(ownedCopies > 1 ? "In your collection (\(ownedCopies) copies)" : "In your collection",
+                                      systemImage: "checkmark.seal.fill")
                                     .font(.headline)
-                                    .foregroundStyle(Theme.accent)
+                                    .foregroundStyle(Theme.owned)
+                            }
+                            if !format.isEmpty {
+                                Label(haveIt ? "The \(format.lowercasedFormat) release" : "Showing the \(format.lowercasedFormat) release",
+                                      systemImage: formatIcon(format))
+                                    .font(haveIt ? .subheadline : .headline)
+                                    .foregroundStyle(haveIt ? Color.secondary : Theme.accent)
                             }
                             if let colour = colour(of: summary) {
                                 Label(colour, systemImage: "paintpalette.fill")
@@ -65,12 +81,11 @@ struct ReleaseSheet: View {
                                     .foregroundStyle(swatch(colour) ?? Theme.accent)
                             }
                             Button { addingToCollection = true } label: {
-                                Label("Bought it: add to collection", systemImage: "plus.circle.fill")
+                                Label(haveIt ? "Add another copy" : "Bought it: add to collection",
+                                      systemImage: haveIt ? "plus.circle" : "plus.circle.fill")
                             }
-                            wantButton
+                            if !haveIt { wantButton }
                             Link(destination: summary.webURL) { Label("Open on Discogs", systemImage: "safari") }
-                        } footer: {
-                            if ownedCopies > 0 { Text("You already have \(ownedCopies) of this exact release.") }
                         }
                     }
 
@@ -156,8 +171,13 @@ struct ReleaseSheet: View {
             } header: {
                 Text(coloured.count == 1 ? "1 colour variant" : "\(coloured.count) colour variants")
             } footer: {
-                let plain = versions.count - coloured.count
-                if plain > 0 { Text("Plus \(plain) black \(plain == 1 ? "pressing" : "pressings"). Most wanted first.") }
+                let plain = versions.filter { v in !coloured.contains { $0.id == v.id } }
+                let mine = plain.filter { owns($0.id) }.count
+                if !plain.isEmpty {
+                    Text("Plus \(plain.count) black \(plain.count == 1 ? "pressing" : "pressings")"
+                         + (mine == 1 ? ", one of them yours" : mine > 1 ? ", \(mine) of them yours" : "")
+                         + ". Most wanted first.")
+                }
             }
         }
     }
@@ -257,4 +277,9 @@ struct ReleaseSheet: View {
         default: return "square.stack"
         }
     }
+}
+
+private extension String {
+    /// "Vinyl" → "vinyl"; CD and DVD stay capitals (the copy rules).
+    var lowercasedFormat: String { ["CD", "DVD"].contains(self) ? self : lowercased() }
 }

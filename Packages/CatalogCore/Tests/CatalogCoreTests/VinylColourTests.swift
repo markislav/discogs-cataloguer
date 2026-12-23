@@ -140,3 +140,12 @@ final class VinylColourTests: XCTestCase {
         XCTAssertEqual(old.largeCover, "t")
     }
 }
+
+final class WhiteLabelTests: XCTestCase {
+    /// U2's All I Want Is You listed two promo "White Label" pressings as colour variants.
+    func testWhiteLabelIsNotAColour() {
+        XCTAssertFalse(VinylColour.isColoured(["Vinyl", "7\"", "45 RPM", "Single", "Promo", "White Label"]))
+        XCTAssertTrue(VinylColour.isColoured(["Vinyl", "LP", "White"]))
+        XCTAssertTrue(VinylColour.isColoured(["Vinyl", "LP", "White Marbled"]))
+    }
+}

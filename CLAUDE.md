@@ -51,7 +51,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **91 tests, all passing.** Keep it that way.
+  At the time of writing: **92 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -159,6 +159,7 @@ Christine hunts colour variants: "one of the best most helpful things".
   - `.none` for nothing.
   - "Black vinyl" doesn't count as a colour.
 - **The colour from Discogs:** collection and wantlist downloads keep the format **free text** (where the colour lives). Search results and `masterVersions` also carry it.
+- **"White Label" is a promo pressing, not white vinyl** (U2 All I Want Is You listed two as colour variants). `words` turns it into "promo".
 - `fit(seen, formats)`: the share of named words in the release's colour text. `isColoured`: anything other than plain black (picture discs count; "Mixed" doesn't).
 - **"You have it on black. This one's Coke Bottle Clear."**
   - If she owns the album but no copy fits the sticker colour, `checkSeen` sets `ownedInOtherColour` and leaves the item unmatched.
@@ -166,6 +167,7 @@ Christine hunts colour variants: "one of the best most helpful things".
   - If it turns out she owns that exact release, it's "You have it". If Discogs can't find the variant, it falls back to "You have it, another pressing".
 - **Wantlist by colour** (`wantNote`): "The Red Translucent one you want!", "You want the red one. This one isn't.", "Check the colour." These apply only when every wantlist entry for the album is coloured; otherwise any pressing will do.
 - **Taste:** `TasteProfile.colouredShare` (the coloured share of her vinyl, with at least 10 vinyl records) gives "Coloured vinyl, like 40% of your records" when it's at least 10%. **My crate** has a "Coloured vinyl" row under Formats.
+- **Release details for a record she owns** lead with "In your collection", drop "Not today: add to wantlist", and offer "Add another copy" instead of "Bought it". The black-pressings footer says "one of them yours".
 - **Release details:** shows the release's colour, and lists the album's colour variants, most wanted first. Each has a colour dot, "You have this one" or "On your wantlist", and switches the release on tap.
 - **Unverified against live Discogs:**
   - ~~That `/masters/{id}/versions` puts the colour text in its `format` string.~~ Seen working on the phone: Eurythmics Touch listed its Picture Disc (UK 1984, PLP 70109).

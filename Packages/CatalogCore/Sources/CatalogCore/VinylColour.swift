@@ -36,6 +36,8 @@ public enum VinylColour {
 
     static func words(_ text: String) -> [String] {
         text.lowercased()
+            // A "White Label" is a promo pressing with a blank label, not white vinyl (U2 All I Want Is You).
+            .replacingOccurrences(of: #"white[ -]?labels?"#, with: "promo", options: .regularExpression)
             .replacingOccurrences(of: "colored", with: "coloured").replacingOccurrences(of: "color", with: "colour")
             .split(whereSeparator: { !$0.isLetter })
             .map { w -> String in
