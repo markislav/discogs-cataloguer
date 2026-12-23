@@ -51,7 +51,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **90 tests, all passing.** Keep it that way.
+  At the time of writing: **91 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -86,7 +86,7 @@ Order is fixed (`AppSettings.photoReaders()`): **Gemini, then Apple Intelligence
    - Model alias `gemini-flash-lite-latest`, falling back to `gemini-2.5-flash-lite` on 404. Third-party reports put the free tier at roughly 500 requests a day for Flash-Lite versus about 20 for Flash. Unverified.
    - Use a key from Google AI Studio with **no billing**, so it can never charge.
    - `SeenItems` reads a whole photo in **one request** and returns per item: artist, title, catalogue number, barcode, format, **vinyl_colour**, and `box_2d` ([ymin, xmin, ymax, xmax] on a 0–1000 scale). The box is converted to Vision's bottom-left `Box(x: xmin, y: 1 - ymax, …)`.
-   - Prompt rules: only text it can read, "" when unsure, don't add the label as the artist, names exactly as printed in any script with the romanised form after " = ", and don't guess colour from cover art.
+   - Prompt rules: only text it can read (a title recognised from the art is allowed, flagged `title_printed: false`), "" when unsure, don't add the label as the artist, names exactly as printed in any script with the romanised form after " = ", and don't guess colour from cover art.
    - Errors: 429 means quota, 401/403 means a bad key, 5xx is retried. Its own limiter allows 4 at once and 0.15 a second.
 2. **The phone itself, always running:** Vision barcodes and text (OCR of spines in strips and three orientations, up to 6000 px), plus the library match. This is what works offline.
 3. **Apple Intelligence** (`FoundationModels`, iOS 26+, behind `#if canImport` and `@available`). It reads **text only, not images**, so it tidies messy cover text into artist and title and suggests picks (at most 3, only from albums already identified on Discogs, addressed to "you"). It's free, private and works offline.
@@ -142,6 +142,7 @@ Most of these came from real photos the owner tested. **Don't loosen a rule with
 - **Telling words must be printed** for a hit that has them: christmas, live, remix(es), instrumental, karaoke, acoustic, unplugged. "Sing Along With Mitch" once matched the Christmas album.
 - **Prefer albums over 7" singles** ("Lonely Boy" picked the single).
 - **A band name with no title read only matches a self-titled album by that band.** Two Eurythmics covers (Revenge, Savage) with just the name printed both became "ShinyGrey - Why vs. Eurythmics", a remix 12" with the band in its title.
+- **Titles named from cover art are "looks like", not fact.** Gemini's `title_printed` (false when it recognised the artwork) sets `SeenItem.titleFromArt`. It named Be Yourself Tonight right and Revenge as Touch, so these rows still match and can be picks or "You have it", but show "Looks like this from the cover art. Check the spine." and a photo tag even for a single photo.
 - **Conductors must match.** A conductor printed on the cover ("Leopold Stokowski (Conductor)") must be in the hit: the same orchestra under Zubin Mehta is a different recording of The Planets.
 - **" = " means a romanised name only when the first part isn't Latin script.** Gemini once joined conductor and orchestra with " = ", so the orchestra alone matched. `nameParts` treats Latin " = " as two performers.
 - **Genre alone makes a "maybe", not a pick.** A genre share used to be enough on its own (any rock record, with rock at 30% of her collection). It isn't dropped, because she bought one (The Ripoffs' Beatles soundalike), but `isMaybe` picks sort last under "Maybe: in genres you collect". Learning from what she buys ("Bought it" taps) is the better long-term answer; not started.
@@ -167,7 +168,7 @@ Christine hunts colour variants: "one of the best most helpful things".
 - **Taste:** `TasteProfile.colouredShare` (the coloured share of her vinyl, with at least 10 vinyl records) gives "Coloured vinyl, like 40% of your records" when it's at least 10%. **My crate** has a "Coloured vinyl" row under Formats.
 - **Release details:** shows the release's colour, and lists the album's colour variants, most wanted first. Each has a colour dot, "You have this one" or "On your wantlist", and switches the release on tap.
 - **Unverified against live Discogs:**
-  - That `/masters/{id}/versions` puts the colour text in its `format` string. If the variants list is empty on the phone, check this first.
+  - ~~That `/masters/{id}/versions` puts the colour text in its `format` string.~~ Seen working on the phone: Eurythmics Touch listed its Picture Disc (UK 1984, PLP 70109).
   - That search results include colour text in `format`.
 
 ---

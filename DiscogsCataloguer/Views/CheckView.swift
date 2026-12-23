@@ -261,6 +261,8 @@ final class ShelfSession: Identifiable, Hashable {
     /// Show the one-item answer instead of shelf results.
     var showsSingleItem: Bool { verdict != nil && photos.count == 1 }
     var isReading: Bool { if case .reading = phase { true } else { false } }
+    /// The title wasn't printed: Gemini named the album from its cover art.
+    func fromArt(_ spineId: Int) -> Bool { spines.first { $0.id == spineId }?.seen?.titleFromArt == true }
     @ObservationIgnored private var lines: [[TextLine]] = []
     /// The phone's own reading of each photo, so its finds can say which photo they're in.
     @ObservationIgnored private var linesByPhoto: [UUID: [[TextLine]]] = [:]
@@ -452,7 +454,9 @@ final class ShelfSession: Identifiable, Hashable {
     func location(ofSpine id: Int) -> (photo: Int, box: Box?)? {
         guard let spine = spines.first(where: { $0.id == id }) else { return nil }
         // One photo: only worth pointing at when it holds two copies of the same album.
-        guard photos.count > 1 || spines.contains(where: { $0.id != id && $0.seen != nil && $0.text == spine.text }) else { return nil }
+        // Also when the title came from the cover art, so she can hold the photo against the row.
+        guard photos.count > 1 || spine.seen?.titleFromArt == true
+                || spines.contains(where: { $0.id != id && $0.seen != nil && $0.text == spine.text }) else { return nil }
         guard let seen = spine.seen else {
             // Read by the phone, not Gemini: the photo is known but not where in it.
             return ocrPhoto[spine.text].map { ($0, nil) }
@@ -771,6 +775,7 @@ struct ShelfCheckView: View {
                                                             wanted: items) ?? CopiesLine.text(items)],
                                price: prices.line(for: finding?.release?.id ?? items.first?.releaseId),
                                read: spine?.text ?? finding?.spineText ?? "",
+                               fromArt: spineId.map { session.fromArt($0) } ?? false,
                                photo: spineId.flatMap { session.location(ofSpine: $0) },
                                onPhoto: show,
                                onTap: { openRelease = ReleaseRef(releaseId: finding?.release?.id ?? items[0].releaseId) })
@@ -797,6 +802,7 @@ struct ShelfCheckView: View {
                            lines: Array(((f.claudeReason.map { [$0] } ?? []) + f.reasons).prefix(2)),
                            price: prices.line(for: f.release?.id, guessed: f.pressingConfirmed == false ? (f.colour ?? f.release?.year) : nil),
                            read: f.spineText,
+                           fromArt: session.fromArt(f.id),
                            photo: session.location(ofSpine: f.id),
                            onPhoto: show,
                            onTap: { if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } })
@@ -822,6 +828,7 @@ struct ShelfCheckView: View {
                     OwnedRow(items: h.items, otherPressing: h.otherPressing,
                              formatNote: session.otherFormatNote(h.items),
                              read: h.text,
+                             fromArt: session.fromArt(h.spine),
                              photo: session.location(ofSpine: h.spine),
                              expanded: expandedOwned.contains(i),
                              onPhoto: show) {
@@ -837,6 +844,7 @@ struct ShelfCheckView: View {
                                lines: f.release == nil ? [unmatchedNote(f)] : [],
                                price: prices.line(for: f.release?.id, guessed: f.pressingConfirmed == false ? (f.colour ?? f.release?.year) : nil),
                                read: f.release == nil ? "" : f.spineText,
+                               fromArt: f.release != nil && session.fromArt(f.id),
                                photo: session.location(ofSpine: f.id),
                                onPhoto: show,
                                onTap: {
@@ -924,6 +932,7 @@ private struct OwnedRow: View {
     let otherPressing: Bool
     var formatNote: String? = nil
     var read: String = ""
+    var fromArt = false
     var photo: (photo: Int, box: Box?)? = nil
     let expanded: Bool
     var onPhoto: ((photo: Int, box: Box?)) -> Void = { _ in }
@@ -936,6 +945,7 @@ private struct OwnedRow: View {
                     CoverImage(url: items[0].thumb.flatMap(URL.init(string:)), title: items[0].displayTitle, size: 44)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(items[0].displayTitle).font(.subheadline)
+                        if fromArt { FromArtNote() }
                         OwnershipBadge(style: otherPressing || formatNote != nil ? .ownAlbum : .owned,
                                        text: formatNote ?? (otherPressing ? "You have it, another pressing" : "You have it"))
                         Text(CopiesLine.text(items)).jCard()
@@ -969,6 +979,7 @@ private struct FindingRow: View {
     var price: String? = nil
     /// What was read off the photo; shown only when it says something the title doesn't.
     var read: String = ""
+    var fromArt = false
     var photo: (photo: Int, box: Box?)? = nil
     var onPhoto: ((photo: Int, box: Box?)) -> Void = { _ in }
     var onTap: () -> Void
@@ -980,6 +991,7 @@ private struct FindingRow: View {
                     CoverImage(url: thumb, title: title)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title).font(.subheadline.bold()).lineLimit(2)
+                        if fromArt { FromArtNote() }
                         if let badge { OwnershipBadge(style: badge, text: badgeText) }
                         if let detail, !detail.isEmpty { Text(detail).jCard() }
                         ForEach(lines.filter { !$0.isEmpty }, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
@@ -1343,5 +1355,14 @@ private struct SweepBar: View {
         }
         .frame(height: 4)
         .accessibilityLabel("Reading")
+    }
+}
+
+/// The album was named from its cover art, not printed text: say so rather than state it as fact.
+private struct FromArtNote: View {
+    var body: some View {
+        Label("Looks like this from the cover art. Check the spine.", systemImage: "eye")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Theme.wanted)
     }
 }

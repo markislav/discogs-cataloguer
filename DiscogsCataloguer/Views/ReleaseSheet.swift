@@ -13,6 +13,7 @@ struct ReleaseRef: Identifiable, Hashable {
 
 /// A release found while checking: see it, then "Bought it" (add to collection) or "Add to wantlist".
 struct ReleaseSheet: View {
+    @State private var showIdentifiers = false
     let ref: ReleaseRef
 
     @Environment(AppSettings.self) private var settings
@@ -92,8 +93,13 @@ struct ReleaseSheet: View {
                     colourVariants
 
                     if !summary.identifiers.isEmpty {
-                        Section("Barcode & runout") {
-                            ForEach(summary.identifiers, id: \.self) { Text($0).font(.caption.monospaced()) }
+                        // Collapsed: Touch has 36 of these, a screen-filling list she rarely needs in a shop.
+                        Section {
+                            DisclosureGroup("Barcode & runout (\(summary.identifiers.count))", isExpanded: $showIdentifiers) {
+                                ForEach(summary.identifiers, id: \.self) { Text($0).font(.caption.monospaced()) }
+                            }
+                        } footer: {
+                            if !showIdentifiers { Text("To tell pressings apart, match the runout scratched near the label.") }
                         }
                     }
                 } else if let error {

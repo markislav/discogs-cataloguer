@@ -59,3 +59,21 @@ final class ArtistOnlyReadTests: XCTestCase {
         XCTAssertTrue(Recommender.plausible(c("Eurythmics - Eurythmics"), seen: seen))
     }
 }
+
+final class TitleFromArtTests: XCTestCase {
+    /// Revenge's cover prints only "EURYTHMICS"; Gemini named it Touch from the art.
+    func testFlagsTitlesNamedFromTheArt() throws {
+        let json = try JSONValue.parse(Data(#"""
+        {"items":[
+          {"artist":"Eurythmics","title":"Touch","catalog_number":"","barcode":"","format":"Vinyl","vinyl_colour":"","title_printed":false,"box_2d":[180,130,740,460]},
+          {"artist":"ABBA","title":"The Visitors","catalog_number":"","barcode":"","format":"Vinyl","vinyl_colour":"","title_printed":true,"box_2d":[360,360,1000,720]},
+          {"artist":"Eurythmics","title":"","catalog_number":"","barcode":"","format":"Vinyl","vinyl_colour":"","title_printed":false,"box_2d":[100,400,500,800]}
+        ]}
+        """#.utf8))
+        let items = SeenItems.items(json)
+        XCTAssertEqual(items.map(\.titleFromArt), [true, nil, nil])   // no title, nothing to flag
+        // Old saved checks have no flag and still load.
+        let old = try JSONDecoder().decode(SeenItem.self, from: Data(#"{"artist":"A","title":"T","catno":"","barcode":"","format":""}"#.utf8))
+        XCTAssertNil(old.titleFromArt)
+    }
+}

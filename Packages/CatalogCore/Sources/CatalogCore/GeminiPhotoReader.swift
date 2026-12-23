@@ -155,10 +155,13 @@ public struct SeenItem: Sendable, Equatable, Codable {
     public var variant: String?
     /// Where it is in the photo (Vision coordinates: 0…1, origin bottom-left), when given.
     public var box: Box?
+    /// True when the title isn't printed and Gemini named the album from its cover art. Often right
+    /// (Be Yourself Tonight), sometimes not (Revenge called Touch), so it's shown as "looks like".
+    public var titleFromArt: Bool?
     public init(artist: String, title: String, catno: String = "", barcode: String = "", format: String = "",
-                variant: String? = nil, box: Box? = nil) {
+                variant: String? = nil, box: Box? = nil, titleFromArt: Bool? = nil) {
         self.artist = artist; self.title = title; self.catno = catno; self.barcode = barcode; self.format = format
-        self.variant = variant; self.box = box
+        self.variant = variant; self.box = box; self.titleFromArt = titleFromArt
     }
     public var colour: VinylColour.Seen { VinylColour.seen(variant) }
     /// Discogs' name for the format Gemini saw ("CD", "Vinyl", "Cassette", "DVD"), if it said.
@@ -203,9 +206,10 @@ public struct SeenItems: Sendable {
                         "barcode": ["type": "STRING"],
                         "format": ["type": "STRING"],
                         "vinyl_colour": ["type": "STRING"],
+                        "title_printed": ["type": "BOOLEAN"],
                         "box_2d": ["type": "ARRAY", "items": ["type": "INTEGER"]],
                     ],
-                    "required": ["artist", "title", "catalog_number", "barcode", "format", "vinyl_colour", "box_2d"],
+                    "required": ["artist", "title", "catalog_number", "barcode", "format", "vinyl_colour", "title_printed", "box_2d"],
                 ],
             ],
         ],
@@ -224,7 +228,9 @@ public struct SeenItems: Sendable {
             "Limited edition coloured vinyl", "Blue marbled"), or the colour of a disc you can see through \
             a clear sleeve, else "" (don't guess from the cover art), and box_2d: its bounding box as [ymin, xmin, ymax, xmax] \
             scaled 0-1000. Only report text you can actually read on the item; use "" when unsure, and skip items \
-            with nothing legible. Don't add the record label as the artist. \(Self.scriptRule)
+            with nothing legible. Don't add the record label as the artist. If the title isn't printed but you \
+            recognise the cover art, you may give the title, and set title_printed to false; title_printed is \
+            true only when the title is printed and legible on the item. \(Self.scriptRule)
             """
         let json = try await client.generateJSON(parts: [GeminiClient.image(jpeg), ["text": .string(prompt)]], schema: Self.schema)
         return Self.items(json)
@@ -242,7 +248,8 @@ public struct SeenItems: Sendable {
             }
             return SeenItem(artist: artist, title: title, catno: j["catalog_number"]?.string ?? "",
                             barcode: Norm.digits(j["barcode"]?.string ?? ""), format: j["format"]?.string ?? "",
-                            variant: (j["vinyl_colour"]?.string).flatMap { $0.isEmpty ? nil : $0 }, box: box)
+                            variant: (j["vinyl_colour"]?.string).flatMap { $0.isEmpty ? nil : $0 }, box: box,
+                            titleFromArt: !title.isEmpty && j["title_printed"]?.bool == false ? true : nil)
         }
     }
 }
