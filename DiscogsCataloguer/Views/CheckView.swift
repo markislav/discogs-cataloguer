@@ -220,7 +220,7 @@ struct CheckView: View {
                     Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { history.remove(session) } }
                 }
             }
-            Text("Touch and hold a check to delete it.").font(.caption2).foregroundStyle(.tertiary)
+            Text("Touch and hold a check to delete it.").font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -708,7 +708,7 @@ struct ShelfCheckView: View {
                 }
                 HStack {
                     if let note = session.readNote {
-                        Text(note).font(.caption2).foregroundStyle(.tertiary)
+                        Text(note).font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if session.phase == .done, !session.waitingForSignal {

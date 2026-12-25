@@ -53,7 +53,7 @@ struct AppAddedSection: View {
                             .filter { !$0.isEmpty }.joined(separator: " · "))
                         .jCard().lineLimit(1)
                     Text("\(entry.folderName) · \(entry.addedAt.formatted(.dateTime.day().month().hour().minute()))")
-                        .font(.caption2).foregroundStyle(.tertiary)
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }

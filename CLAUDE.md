@@ -291,7 +291,7 @@ Update "By the numbers" (commits, tests, finds). Keep personal details out, beca
 6. ~~Sharper NOW PLAYING cover~~ Done: full-size covers (see Cover sizes).
 7. **TestFlight / installing without Xcode:** needs the paid Apple Developer Program and an App Store Connect API key in CI. Not set up.
 8. **Cover Flow glitch when swiping left** (owner: "nothing major so don't get hung up on it"). Seen in a recording on 26 Dec 2026; not looked into yet.
-9. **Whole-app "vibe code" audit.** The plan, in order, with what's installed or in the plugin catalogue:
+9. **Whole-app "vibe code" audit.** Part 1 (look) and the first fixes are done: findings, what's fixed and what's open are in **`docs/AUDIT.md`**. Keep that file up to date as items close. The plan, in order, with what's installed or in the plugin catalogue:
    - `simplify`, then `code-review` (high) over the whole app: dead code, duplicate helpers, oversized views, body-time work like the My crate freeze.
    - `security-review` plus the catalogue's **OWASP Security Audit** or **finecomb**: keys in the Keychain, token handling (web localStorage and the `#t=` handoff), Gemini and Claude keys never logged, the public repo.
    - Catalogue **SwiftUI App Design** (`swiftui-review`) or **Mobile App Design (iOS)** (`ios-review`): native patterns, Dynamic Type, dark mode, small and large iPhones.

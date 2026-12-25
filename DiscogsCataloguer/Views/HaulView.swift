@@ -253,10 +253,10 @@ struct HaulView: View {
                       unknown > 0 ? "\(unknown) not identified" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline)
                 if let note = session.readNote {
-                    Text(note).font(.caption2).foregroundStyle(.tertiary)
+                    Text(note).font(.caption2).foregroundStyle(.secondary)
                 }
                 if session.aiCost > 0 {
-                    Text(String(format: "Claude photo reads: $%.4f", session.aiCost)).font(.caption2).foregroundStyle(.tertiary)
+                    Text(String(format: "Claude photo reads: $%.4f", session.aiCost)).font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }

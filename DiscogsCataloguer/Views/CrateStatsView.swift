@@ -319,7 +319,7 @@ struct CrateStatsView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value.formatted()).font(.largeTitle.bold()).foregroundStyle(Theme.accent)
             Text(label).jCard()
-            if let detail { Text(detail).font(.caption2).foregroundStyle(.tertiary) }
+            if let detail { Text(detail).font(.caption2).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
