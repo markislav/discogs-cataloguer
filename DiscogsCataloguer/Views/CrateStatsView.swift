@@ -241,9 +241,11 @@ struct CrateStatsView: View {
         .toolbar {
             // The big title is in the list (beside Cover Flow), so the bar shows none.
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-            if let shareImage {
-                ShareLink(item: shareImage, preview: SharePreview("My crate", image: shareImage)) {
-                    Image(systemName: "square.and.arrow.up")
+            ToolbarItem(placement: .topBarTrailing) {
+                if let shareImage {
+                    ShareLink(item: shareImage, preview: SharePreview("My crate", image: shareImage)) {
+                        Image(systemName: "square.and.arrow.up")
+                    }
                 }
             }
         }
