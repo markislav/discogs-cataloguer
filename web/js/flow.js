@@ -146,9 +146,24 @@ export function openFlow(items, onDetails) {
     if (c !== centre && shown.length) setCentre(c);
   }
 
+  /** Turn the middle card over: edge-on, swap faces, back to flat. */
+  let turning = false;
+  function turn(el) {
+    if (!el || turning) return;
+    flipped = !flipped;
+    if (reduce) { el.classList.toggle('flipped', flipped); return; }
+    turning = true;
+    el.classList.add('turning');
+    setTimeout(() => {
+      el.classList.toggle('flipped', flipped);
+      el.classList.remove('turning');
+      setTimeout(() => { turning = false; }, 200);
+    }, 180);
+  }
+
   function setCentre(c) {
     const old = nodes.get(centre);
-    if (old) { old.classList.remove('settled', 'centre', 'flipped'); old.querySelector('.disc, .shell')?.remove(); }
+    if (old) { old.classList.remove('settled', 'centre', 'flipped', 'turning'); old.querySelector('.disc, .shell')?.remove(); }
     centre = c; flipped = false;
     const r = shown[c], el = nodes.get(c);
     if (el) {
@@ -225,10 +240,8 @@ export function openFlow(items, onDetails) {
     const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.fc');
     if (!el) return;
     const i = Number(el.dataset.index);
-    if (i === centre) {
-      flipped = !flipped;
-      el.classList.toggle('flipped', flipped);
-    } else go(i);
+    if (i === centre) turn(el);
+    else go(i);
   });
   stage.addEventListener('pointercancel', () => { if (drag) { drag = null; go(pos); } });
 
@@ -253,7 +266,7 @@ export function openFlow(items, onDetails) {
     if (e.key === 'ArrowRight') go(target + 1);
     else if (e.key === 'ArrowLeft') go(target - 1);
     else if (e.key === 'Escape') close();
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nodes.get(centre)?.classList.toggle('flipped'); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); turn(nodes.get(centre)); }
   }
   document.addEventListener('keydown', onKey);
 

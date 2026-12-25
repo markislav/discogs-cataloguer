@@ -200,7 +200,7 @@ function renderList(type, value) {
   }[type] ?? value;
   app.innerHTML = `
     <div class="page">
-      <a class="back" href="#">${icons.back} My crate</a>
+      <a class="back-link" href="#">${icons.back} My crate</a>
       <div class="title-row"><h1>${esc(title)}</h1></div>
       <p class="section-foot" style="margin-top:-8px">${n(items.length)} record${items.length === 1 ? '' : 's'}</p>
       <div class="card flush rows" style="margin-top:12px">
@@ -216,7 +216,7 @@ function renderList(type, value) {
 function renderSettings() {
   app.innerHTML = `
     <div class="page">
-      <a class="back" href="#">${icons.back} My crate</a>
+      <a class="back-link" href="#">${icons.back} My crate</a>
       <div class="title-row"><h1>Settings</h1></div>
       <section class="card">
         <p style="margin:0">Connected to Discogs as <b>${esc(state.library.username)}</b>.</p>

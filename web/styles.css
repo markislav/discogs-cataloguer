@@ -32,7 +32,7 @@ h1 { font-size: 34px; line-height: 1.1; margin: 0; letter-spacing: -.01em; }
 .flow-btn { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; background: var(--card);
             box-shadow: 0 1px 0 var(--line), 0 4px 14px rgba(0,0,0,.08); }
 .flow-btn svg { width: 28px; height: 18px; }
-.back { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; padding: 6px 0; }
+.back-link { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; padding: 6px 0; }
 
 /* Sections */
 section { margin: 0 0 22px; }
@@ -141,15 +141,21 @@ section { margin: 0 0 22px; }
 .stage { position: relative; width: 100%; margin-top: clamp(12px, 5vh, 48px); perspective: 900px; perspective-origin: 50% 60%; cursor: grab; outline: none; }
 .stage:active { cursor: grabbing; }
 .fc { position: absolute; left: 50%; bottom: 26px; transform-origin: 50% 100%; will-change: transform; }
-.fc .spin { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .5s cubic-bezier(.3,1.25,.5,1); }
-.fc.flipped .spin { transform: rotateY(180deg); }
-.fc .front, .fc .back { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+/* Turning over: the card goes edge-on, the faces swap, then it comes back flat (no reliance on
+   backface-visibility, which Safari ignores here and shows the cover mirrored). */
+.fc .spin { position: absolute; inset: 0; transition: transform .18s ease-in; }
+.fc.turning .spin { transform: rotateY(90deg); }
+.fc:not(.turning) .spin { transition: transform .2s ease-out; }
+.fc .front, .fc .back { position: absolute; inset: 0; }
+.fc .back { display: none; }
+.fc.flipped .back { display: flex; }
+.fc.flipped .front { visibility: hidden; }
 .fc .case { position: absolute; inset: 0; z-index: 2; overflow: hidden; }
 .fc .art { width: 100%; height: 100%; object-fit: cover; pointer-events: none; background: var(--raised); }
 .fc .floor { position: absolute; left: 3%; right: 3%; bottom: -10px; height: 14px; border-radius: 50%;
              background: radial-gradient(closest-side, rgba(0,0,0,.28), transparent); }
-.fc .back { transform: rotateY(180deg); inset: auto; left: 50%; bottom: 0; translate: -50% 0; color: var(--ink);
-            background: var(--card); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 4px; text-align: left;
+.fc .back { inset: auto; left: 50%; bottom: 0; translate: -50% 0; color: var(--ink);
+            background: var(--card); border-radius: 8px; padding: 14px; flex-direction: column; gap: 4px; text-align: left;
             box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 14px; width: max(100%, 200px); height: max(100%, 200px); }
 .fc .back hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .fc .back .fact { font-size: 12px; }
