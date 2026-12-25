@@ -15,8 +15,17 @@ struct CrateStatsView: View {
 
     struct Drill: Hashable, Identifiable {
         let title: String
-        let filter: CrateStats.Filter
+        /// Nil means her coloured vinyl.
+        let filter: CrateStats.Filter?
         var id: Self { self }
+
+        func items(_ all: [DiscogsItem]) -> [DiscogsItem] {
+            guard let filter else {
+                var seen = Set<Int>()
+                return all.filter { $0.kind == .collection && $0.isColouredVinyl && seen.insert($0.releaseId).inserted }
+            }
+            return CrateStats.items(all, matching: filter)
+        }
     }
 
     private var items: [DiscogsItem] { store.library.items }
@@ -79,7 +88,7 @@ struct CrateStatsView: View {
             if !wants.isEmpty {
                 Section("On your wantlist") {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 12) {
+                        LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(wants) { want in
                                 Button { openRelease = ReleaseRef(releaseId: want.releaseId) } label: {
                                     VStack(alignment: .leading, spacing: 4) {
@@ -102,9 +111,8 @@ struct CrateStatsView: View {
                 Section("Formats") {
                     let most = Double(stats.formats.map(\.count).max() ?? 1)
                     ForEach(stats.formats) { f in
-                        NavigationLink {
-                            RecordListView(title: f.name, items: CrateStats.items(items, matching: .format(f.name)))
-                        } label: {
+                        // A value, not a built page: the list is only worked out when she taps.
+                        NavigationLink(value: Drill(title: f.name, filter: .format(f.name))) {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack {
                                     Text(f.name).font(.subheadline)
@@ -121,15 +129,12 @@ struct CrateStatsView: View {
                         }
                     }
                     // Her coloured pressings: splatter, marble, clear, "beer bottle"…
-                    let coloured = items.filter { $0.kind == .collection && $0.isColouredVinyl }
-                    if !coloured.isEmpty {
-                        NavigationLink {
-                            RecordListView(title: "Coloured vinyl", items: coloured)
-                        } label: {
+                    if stats.colouredCount > 0 {
+                        NavigationLink(value: Drill(title: "Coloured vinyl", filter: nil)) {
                             HStack {
                                 Label("Coloured vinyl", systemImage: "paintpalette").font(.subheadline)
                                 Spacer()
-                                Text(coloured.count.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                Text(stats.colouredCount.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -250,14 +255,14 @@ struct CrateStatsView: View {
             }
         }
         .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
-        .navigationDestination(item: $drill) { d in
-            RecordListView(title: d.title, items: CrateStats.items(items, matching: d.filter))
-        }
+        .navigationDestination(for: Drill.self) { d in RecordListView(title: d.title, items: d.items(items)) }
+        .navigationDestination(item: $drill) { d in RecordListView(title: d.title, items: d.items(items)) }
         .task {
-            renderShareCard()
-            guard settings.isConfigured, value == nil else { return }
-            value = try? await settings.discogs().collectionValue(username: settings.username)
-            renderShareCard()
+            // Draw the share card once, after the page is up and the value is in (or isn't coming).
+            if settings.isConfigured, value == nil {
+                value = try? await settings.discogs().collectionValue(username: settings.username)
+            }
+            if shareImage == nil || value != nil { renderShareCard() }
         }
     }
 
@@ -281,12 +286,10 @@ struct CrateStatsView: View {
         if !counts.isEmpty {
             Section(title) {
                 ForEach(Array(counts.prefix(5).enumerated()), id: \.offset) { i, c in
-                    NavigationLink {
-                        RecordListView(title: c.name, items: CrateStats.items(items, matching: filter(c.name)))
-                    } label: {
+                    NavigationLink(value: Drill(title: c.name, filter: filter(c.name))) {
                         HStack(spacing: 10) {
                             Text("\(i + 1)").font(.headline.monospacedDigit()).foregroundStyle(Theme.accent).frame(width: 22)
-                            CoverFan(items: Array(CrateStats.items(items, matching: filter(c.name)).prefix(3)))
+                            CoverFan(items: stats.examples[filter(c.name)] ?? [])
                             Text(c.name).lineLimit(1)
                             Spacer()
                             Text(c.count.formatted()).foregroundStyle(.secondary).monospacedDigit()

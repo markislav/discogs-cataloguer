@@ -29,6 +29,11 @@ public struct CrateStats: Sendable, Equatable {
     public let oldest: DiscogsItem?
     /// Releases she owns more than one copy of, most copies first.
     public let duplicates: [Duplicate]
+    /// How many of her records are coloured vinyl (splatter, marble, clear, picture discs).
+    public let colouredCount: Int
+    /// The first three covers for each top artist, style and label row, worked out with the stats
+    /// so the page never filters the whole collection while drawing.
+    public let examples: [Filter: [DiscogsItem]]
 
     public struct Duplicate: Sendable, Equatable, Identifiable {
         public let item: DiscogsItem
@@ -57,10 +62,10 @@ public struct CrateStats: Sendable, Equatable {
             case .added(let month): return item.added?.hasPrefix(month) == true
             }
         }
-        return picked.sorted { a, b in
-            let aa = DisplayName.clean(a.artist).lowercased(), ba = DisplayName.clean(b.artist).lowercased()
-            return aa != ba ? aa < ba : (a.year ?? 0) < (b.year ?? 0)
-        }
+        // Clean each name once, not on every comparison: this sorts hundreds of records.
+        return picked.map { (key: DisplayName.clean($0.artist).lowercased(), item: $0) }
+            .sorted { $0.key != $1.key ? $0.key < $1.key : ($0.item.year ?? 0) < ($1.item.year ?? 0) }
+            .map(\.item)
     }
 
     public init(_ items: [DiscogsItem], now: Date = .now, calendar: Calendar = .init(identifier: .gregorian)) {
@@ -114,6 +119,11 @@ public struct CrateStats: Sendable, Equatable {
         .sorted { $0.copies != $1.copies ? $0.copies > $1.copies : $0.item.displayTitle < $1.item.displayTitle }
 
         oldest = unique.filter { ($0.year ?? 0) > 1800 }.min { $0.year! < $1.year! }
+        colouredCount = unique.filter(\.isColouredVinyl).count
+
+        let rows: [Filter] = topArtists.prefix(5).map { .artist($0.name) } + topStyles.prefix(5).map { .style($0.name) }
+            + topLabels.prefix(5).map { .label($0.name) }
+        examples = Dictionary(uniqueKeysWithValues: rows.map { ($0, Array(Self.items(items, matching: $0).prefix(3))) })
     }
 
     /// The next round number of records: every 25 below 100, then every 100; e.g. 1,208 → (1,300, 92 to go).

@@ -97,14 +97,25 @@ final class LibraryStore {
         setLibrary(lib, save: true)
     }
 
+    /// The new collection shows straight away; the index, taste and stats are worked out off the
+    /// main thread (1,000+ records), so a refresh never freezes whatever she's tapping.
     private func setLibrary(_ lib: Library, save: Bool) {
         library = lib
-        index = LibraryIndex(lib.items)
-        profile = TasteProfile(lib.items)
-        stats = CrateStats(lib.items)
-        SplashCovers.remember(from: lib.items, stats: stats)
-        if save, let data = try? JSONEncoder().encode(lib) { try? data.write(to: fileURL, options: .atomic) }
+        generation += 1
+        let mine = generation
+        let url = fileURL
+        Task {
+            let built = await Task.detached(priority: .userInitiated) { () -> (LibraryIndex, TasteProfile, CrateStats) in
+                if save, let data = try? JSONEncoder().encode(lib) { try? data.write(to: url, options: .atomic) }
+                return (LibraryIndex(lib.items), TasteProfile(lib.items), CrateStats(lib.items))
+            }.value
+            // A newer change has come in meanwhile: let that one win.
+            guard mine == generation else { return }
+            (index, profile, stats) = built
+            SplashCovers.remember(from: lib.items, stats: built.2)
+        }
     }
+    @ObservationIgnored private var generation = 0
 }
 
 /// The sleeves flipped through when the app opens: one album each from her most-owned artists,

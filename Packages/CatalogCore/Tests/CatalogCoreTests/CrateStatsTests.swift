@@ -44,6 +44,18 @@ final class CrateStatsTests: XCTestCase {
         XCTAssertEqual(CrateStats.items(items, matching: .label("Mushroom")).count, 3)
     }
 
+    func testCoverFansAreReadyWithTheStats() {
+        let items = (1...6).map { i in
+            DiscogsItem(kind: .collection, releaseId: i, masterId: nil, artist: i <= 4 ? "Eurythmics" : "Bangles", title: "T\(i)",
+                        year: 1980 + i, formats: ["Vinyl", "LP", i == 2 ? "Red" : "Album"], catnos: [], thumb: nil,
+                        labels: ["RCA"], styles: ["Synth-pop"])
+        }
+        let stats = CrateStats(items)
+        XCTAssertEqual(stats.examples[.artist("Eurythmics")]?.map(\.releaseId), [1, 2, 3], "first three, oldest first")
+        XCTAssertEqual(stats.examples[.style("Synth-pop")]?.count, 3)
+        XCTAssertEqual(stats.colouredCount, 1)
+    }
+
     func testEmptyLibrary() {
         let s = CrateStats([])
         XCTAssertEqual(s.records, 0)

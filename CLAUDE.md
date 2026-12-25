@@ -51,7 +51,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **92 tests, all passing.** Keep it that way.
+  At the time of writing: **93 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -74,6 +74,7 @@ What it does today:
 - **Synthesized `Codable` requires every non-optional key.** New fields on saved types (`SeenItem`, `SpineResult`, `ShelfFinding`, `DiscogsItem`, `Library`) must be **Optional** or use a custom `init(from:)`. Old checks and libraries are saved on her phone.
 - **Python `str.replace` edits replace every occurrence.** Assert `s.count(old) == 1` first. A duplicate once landed a rule in the wrong function.
 - **Test class names must be unique** across test files (a `CoverTextTests` clash happened).
+- **Never filter or sort the whole collection inside a SwiftUI `body`.** `NavigationLink { destination }` builds its destination while drawing, so My crate once ran 35 full filter-and-sorts per draw (every format, artist, style and label row, plus its cover fan) and froze for seconds on her 1,200 records. Rows use `NavigationLink(value: Drill)`; cover fans and counts are worked out with `CrateStats` off the main thread (`examples`, `colouredCount`); `LibraryStore.setLibrary` rebuilds index, taste and stats in a detached task.
 - **`DiscogsSearching`** is the protocol the advisor and identifier use. New Discogs calls they need go on it **with a default implementation in an extension**, so test stubs keep compiling (see `masterVersions`).
 
 ---
