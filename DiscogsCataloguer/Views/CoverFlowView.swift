@@ -10,6 +10,15 @@ struct CoverFlowView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    // Worked out once (and when the tab changes), never while she's swiping: 1,000+ records.
+    @State private var all: [FlowRecord] = []
+    @State private var shelves: [Shelf] = []
+    @State private var shown: [FlowRecord] = []
+    @State private var position: [Int: Int] = [:]
+    @State private var letters: [String] = []
+    @State private var firstByLetter: [String: Int] = [:]
+    @State private var newest: Int?
+
     @State private var shelf: Shelf = .all
     @State private var centre: Int?
     @State private var settled = false
@@ -17,8 +26,8 @@ struct CoverFlowView: View {
     @State private var openRelease: ReleaseRef?
 
     /// Width of one place on the shelf; every format fits inside it, standing on the same line.
-    static let slot: CGFloat = 210
-    static let height: CGFloat = 250
+    static let slot: CGFloat = 250
+    static let height: CGFloat = 300
 
     enum Shelf: String, CaseIterable, Identifiable {
         case all = "All", vinyl = "Vinyl", cd = "CD", tape = "Tape", dvd = "DVD"
@@ -34,25 +43,8 @@ struct CoverFlowView: View {
         }
     }
 
-    /// One record per release, with how many copies she has, A to Z by artist.
-    private var records: [FlowRecord] {
-        var copies: [Int: Int] = [:]
-        var first: [Int: DiscogsItem] = [:]
-        for item in items where item.kind == .collection {
-            copies[item.releaseId, default: 0] += 1
-            if first[item.releaseId] == nil { first[item.releaseId] = item }
-        }
-        return first.values
-            .map { FlowRecord(item: $0, copies: copies[$0.releaseId] ?? 1) }
-            .sorted { ($0.sortKey, $0.item.title) < ($1.sortKey, $1.item.title) }
-    }
-
     var body: some View {
-        let all = records
-        let shelves = Shelf.allCases.filter { s in s == .all || all.contains { s.holds($0.medium) } }
-        let shown = all.filter { shelf.holds($0.medium) }
-        let current = shown.first { $0.id == centre }
-
+        let current = centre.flatMap { position[$0] }.map { shown[$0] }
         NavigationStack {
             VStack(spacing: 0) {
                 if shelves.count > 2 {
@@ -63,12 +55,16 @@ struct CoverFlowView: View {
                     .padding(.horizontal)
                     .padding(.top, 8)
                 }
-                Spacer(minLength: 12)
-                flow(shown)
-                Spacer(minLength: 12)
+                Spacer(minLength: 8).frame(maxHeight: 28)
+                flow
                 caption(current)
-                    .frame(height: 110, alignment: .top)
+                    .frame(height: 120, alignment: .top)
                     .padding(.horizontal, 24)
+                    .padding(.top, 6)
+                if letters.count > 3 {
+                    AZScrubber(letters: letters) { jump(to: $0) }
+                        .padding(.horizontal, 12)
+                }
                 Spacer(minLength: 8)
             }
             .crateBackground()
@@ -78,15 +74,47 @@ struct CoverFlowView: View {
             .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
         }
         .sensoryFeedback(.selection, trigger: centre)
-        .onChange(of: shelf) { _, _ in startPosition(in: all.filter { shelf.holds($0.medium) }) }
-        .onAppear { startPosition(in: shown) }
+        .onChange(of: shelf) { _, _ in fill(startAt: nil) }
+        .task { load() }
     }
 
-    /// Start at the record she added most recently.
-    private func startPosition(in shown: [FlowRecord]) {
+    /// One record per release, with how many copies she has, A to Z by artist.
+    private func load() {
+        guard all.isEmpty else { return }
+        var copies: [Int: Int] = [:]
+        var first: [Int: DiscogsItem] = [:]
+        for item in items where item.kind == .collection {
+            copies[item.releaseId, default: 0] += 1
+            if first[item.releaseId] == nil { first[item.releaseId] = item }
+        }
+        all = first.values
+            .map { FlowRecord(item: $0, copies: copies[$0.releaseId] ?? 1) }
+            .sorted { ($0.sortKey, $0.item.title) < ($1.sortKey, $1.item.title) }
+        shelves = Shelf.allCases.filter { s in s == .all || all.contains { s.holds($0.medium) } }
+        newest = all.max { ($0.item.added ?? "") < ($1.item.added ?? "") }?.id
+        fill(startAt: newest)
+    }
+
+    /// The records on this tab, the A to Z letters they start with, and where to start.
+    private func fill(startAt id: Int?) {
+        shown = all.filter { shelf.holds($0.medium) }
+        position = Dictionary(uniqueKeysWithValues: shown.enumerated().map { ($1.id, $0) })
+        var firsts: [String: Int] = [:]
+        var order: [String] = []
+        for r in shown where firsts[r.letter] == nil { firsts[r.letter] = r.id; order.append(r.letter) }
+        firstByLetter = firsts
+        letters = order
         flipped = false
-        centre = shown.max { ($0.item.added ?? "") < ($1.item.added ?? "") }?.id ?? shown.first?.id
+        // Opens on her latest addition when it's on this tab, else the newest on the tab.
+        centre = id.flatMap { position[$0] != nil ? $0 : nil }
+            ?? shown.max { ($0.item.added ?? "") < ($1.item.added ?? "") }?.id
         settle()
+    }
+
+    private func jump(to letter: String) {
+        guard let id = firstByLetter[letter], id != centre else { return }
+        flipped = false
+        centre = id
     }
 
     private func settle() {
@@ -99,18 +127,17 @@ struct CoverFlowView: View {
         }
     }
 
-    @ViewBuilder private func flow(_ shown: [FlowRecord]) -> some View {
-        let index = Dictionary(uniqueKeysWithValues: shown.enumerated().map { ($1.id, $0) })
-        let centreIndex = centre.flatMap { index[$0] } ?? 0
-        GeometryReader { geo in
+    private var flow: some View {
+        let centreIndex = centre.flatMap { position[$0] } ?? 0
+        return GeometryReader { geo in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: reduceMotion ? 16 : -Self.slot * 0.42) {
                     ForEach(shown) { record in
-                        let i = index[record.id] ?? 0
+                        let distance = abs((position[record.id] ?? 0) - centreIndex)
                         let isCentre = record.id == centre
                         FlowCard(record: record, isCentre: isCentre, settled: settled && isCentre && !reduceMotion,
                                  flipped: flipped && isCentre,
-                                 sharp: abs(i - centreIndex) <= 2,
+                                 sharp: distance <= 2,
                                  onDetails: { openRelease = ReleaseRef(releaseId: record.id) })
                             .frame(width: Self.slot, height: Self.height, alignment: .bottom)
                             .visualEffect { [reduceMotion] content, proxy in
@@ -122,7 +149,8 @@ struct CoverFlowView: View {
                                                       perspective: 0.45)
                                     .scaleEffect(reduceMotion ? 1 : 1 - abs(t) * 0.12, anchor: .bottom)
                             }
-                            .zIndex(Double(-abs(i - centreIndex)))
+                            // The middle card (and its record sliding out) sits over its neighbours.
+                            .zIndex(isCentre ? 1000 : Double(-distance))
                             .onTapGesture {
                                 if isCentre {
                                     withAnimation(.spring(duration: 0.5)) { flipped.toggle() }
@@ -145,13 +173,16 @@ struct CoverFlowView: View {
                 settle()
             }
         }
-        .frame(height: Self.height + 40)
+        .frame(height: Self.height + 30)
     }
 
     @ViewBuilder private func caption(_ record: FlowRecord?) -> some View {
         if let record {
             Button { openRelease = ReleaseRef(releaseId: record.id) } label: {
                 VStack(spacing: 4) {
+                    if record.id == newest {
+                        Text("Your latest addition").font(.caption.bold()).foregroundStyle(Theme.accent)
+                    }
                     Text(record.item.title).font(.title3.bold()).lineLimit(2)
                     Text(record.item.displayArtist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     Text(record.line).jCard().padding(.top, 2)
@@ -160,8 +191,52 @@ struct CoverFlowView: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
-            .id(record.id)
-            .transition(.opacity)
+        }
+    }
+}
+
+/// Slide a finger along the letters to jump through the alphabet.
+private struct AZScrubber: View {
+    let letters: [String]
+    let onPick: (String) -> Void
+    @State private var current: String?
+    @State private var voiceIndex = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                ForEach(letters, id: \.self) { l in
+                    Text(l)
+                        .font(.system(size: 11, weight: current == l ? .heavy : .semibold, design: .rounded))
+                        .foregroundStyle(current == l ? Theme.accent : .secondary)
+                        .scaleEffect(current == l ? 1.6 : 1)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    let i = Int(v.location.x / max(1, geo.size.width) * CGFloat(letters.count))
+                    let l = letters[max(0, min(letters.count - 1, i))]
+                    if l != current {
+                        withAnimation(.snappy(duration: 0.15)) { current = l }
+                        onPick(l)
+                    }
+                }
+                .onEnded { _ in withAnimation(.easeOut(duration: 0.3)) { current = nil } })
+        }
+        .frame(height: 36)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("A to Z")
+        .accessibilityValue(letters.indices.contains(voiceIndex) ? letters[voiceIndex] : "")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: voiceIndex = min(letters.count - 1, voiceIndex + 1)
+            case .decrement: voiceIndex = max(0, voiceIndex - 1)
+            @unknown default: break
+            }
+            if letters.indices.contains(voiceIndex) { onPick(letters[voiceIndex]) }
         }
     }
 }
@@ -190,6 +265,13 @@ struct FlowRecord: Identifiable {
     var colourName: String? {
         let parts = item.formats.flatMap { $0.components(separatedBy: ", ") }
         return VinylColour.isColoured(parts) ? VinylColour.name(of: parts) : nil
+    }
+
+    /// The A to Z letter it files under ("#" for numbers and symbols).
+    var letter: String {
+        let c = sortKey.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).first
+        guard let c, c.isASCII, c.isLetter else { return "#" }
+        return String(c).uppercased()
     }
 
     /// Artist without a leading "The", for A to Z.
@@ -228,11 +310,13 @@ private struct FlowCard: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             // A soft shadow on the floor.
-            Ellipse().fill(.black.opacity(0.18)).frame(width: size.width * 0.9, height: 10).blur(radius: 6).offset(y: 4)
+            Ellipse()
+                .fill(RadialGradient(colors: [.black.opacity(0.22), .clear], center: .center, startRadius: 0, endRadius: size.width * 0.45))
+                .frame(width: size.width * 0.95, height: 14).offset(y: 5)
             ZStack {
                 front.opacity(flipped ? 0 : 1)
                 FlowBack(record: record, onDetails: onDetails)
-                    .frame(width: max(size.width, 180), height: max(size.height, 180))
+                    .frame(width: max(size.width, 200), height: max(size.height, 200))
                     .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
                     .opacity(flipped ? 1 : 0)
             }
@@ -242,11 +326,11 @@ private struct FlowCard: View {
 
     private var size: CGSize {
         switch record.medium {
-        case .lp, .other: CGSize(width: 200, height: 200)
-        case .single: CGSize(width: 140, height: 140)
-        case .cd: CGSize(width: 180, height: 160)
-        case .cassette: CGSize(width: 116, height: 180)
-        case .dvd: CGSize(width: 136, height: 192)
+        case .lp, .other: CGSize(width: 240, height: 240)
+        case .single: CGSize(width: 168, height: 168)
+        case .cd: CGSize(width: 216, height: 192)
+        case .cassette: CGSize(width: 140, height: 216)
+        case .dvd: CGSize(width: 164, height: 230)
         }
     }
 
@@ -254,24 +338,30 @@ private struct FlowCard: View {
         switch record.medium {
         case .lp, .single, .other:
             ZStack {
-                VinylDisc(record: record, size: size.width * 0.96, sharp: sharp)
-                    .offset(x: settled ? size.width * 0.42 : 0)
+                if isCentre {
+                    VinylDisc(record: record, size: size.width * 0.96, sharp: sharp)
+                        .offset(x: settled ? size.width * 0.42 : 0)
+                }
                 Cover(record: record, sharp: sharp)
                     .frame(width: size.width, height: size.height)
                     .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.25)).frame(height: 1.5) }
-                    .overlay(Rectangle().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                    .overlay(Rectangle().strokeBorder(.black.opacity(0.15), lineWidth: 0.5))
             }
         case .cd:
             ZStack {
-                CompactDisc(size: size.height * 0.92)
-                    .offset(x: settled ? size.width * 0.38 : 0)
+                if isCentre {
+                    CompactDisc(size: size.height * 0.92)
+                        .offset(x: settled ? size.width * 0.38 : 0)
+                }
                 JewelCase(record: record, size: size, sharp: sharp)
             }
         case .cassette:
             ZStack {
-                CassetteShell(record: record, width: size.width * 0.96)
-                    .offset(y: settled ? -size.height * 0.42 : -size.height * 0.1)
+                if isCentre {
+                    // Rises far enough to show its label and reels.
+                    CassetteShell(record: record, width: size.width * 0.96)
+                        .offset(y: settled ? -size.height * 0.64 : -size.height * 0.1)
+                }
                 CassetteCase(record: record, size: size, sharp: sharp)
             }
         case .dvd:
@@ -388,7 +478,6 @@ private struct JewelCase: View {
                                 startPoint: .topLeading, endPoint: .bottomTrailing))
         .clipShape(RoundedRectangle(cornerRadius: 3))
         .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.white.opacity(0.5), lineWidth: 1))
-        .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
     }
 }
 
@@ -405,7 +494,6 @@ private struct CassetteCase: View {
                                     startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.6), lineWidth: 1))
-            .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
     }
 }
 
@@ -454,7 +542,6 @@ private struct DVDCase: View {
             .background(Color(white: 0.1))
             .overlay(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .topLeading, endPoint: .center))
             .clipShape(RoundedRectangle(cornerRadius: 5))
-            .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
     }
 }
 
@@ -490,7 +577,7 @@ private struct FlowBack: View {
             i.year.map { "Released \($0)" },
             labelLine(i),
             record.colourName.map { "Colour: \($0)" },
-            record.copies > 1 ? "You have \(record.copies) copies" : "In your collection",
+            record.copies > 1 ? "You have \(record.copies) copies" : nil,
         ].compactMap { $0 }
     }
 }
