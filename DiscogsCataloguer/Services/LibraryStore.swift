@@ -7,7 +7,17 @@ import CatalogCore
 @MainActor
 @Observable
 final class LibraryStore {
-    private(set) var library = Library()
+    private(set) var library = Library() {
+        didSet {
+            var owned: [Int: DiscogsItem] = [:]
+            for item in library.items where item.kind == .collection && owned[item.releaseId] == nil { owned[item.releaseId] = item }
+            ownedById = owned
+        }
+    }
+    private var ownedById: [Int: DiscogsItem] = [:]
+
+    /// One of her records by release, or nil when she doesn't own it.
+    func ownedItem(_ releaseId: Int) -> DiscogsItem? { ownedById[releaseId] }
     private(set) var index = LibraryIndex([])
     private(set) var profile = TasteProfile([])
     private(set) var stats = CrateStats([])

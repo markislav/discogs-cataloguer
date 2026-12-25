@@ -18,6 +18,7 @@ struct ReleaseSheet: View {
 
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryStore.self) private var library
+    @Environment(PlayLogStore.self) private var playLog
     @Environment(\.dismiss) private var dismiss
     @State private var releaseId: Int
     @State private var summary: ReleaseSummary?
@@ -79,6 +80,15 @@ struct ReleaseSheet: View {
                                 Label(colour, systemImage: "paintpalette.fill")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Self.swatch(colour) ?? Theme.accent)
+                            }
+                            if haveIt {
+                                let playing = playLog.nowPlaying?.releaseId == summary.id
+                                Button {
+                                    Task { await playLog.start(summary.id, settings: settings) }
+                                } label: {
+                                    Label(playing ? "Playing now" : "Playing it now", systemImage: playing ? "waveform" : "play.circle.fill")
+                                }
+                                .disabled(playing)
                             }
                             Button { addingToCollection = true } label: {
                                 Label(haveIt ? "Add another copy" : "Bought it: add to collection",

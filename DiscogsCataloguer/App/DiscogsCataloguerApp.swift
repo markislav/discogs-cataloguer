@@ -7,6 +7,7 @@ struct DiscogsCataloguerApp: App {
     @State private var library = LibraryStore()
     @State private var history = CheckHistory()
     @State private var connectivity = Connectivity()
+    @State private var playLog = PlayLogStore()
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,7 @@ struct DiscogsCataloguerApp: App {
                 .environment(library)
                 .environment(history)
                 .environment(connectivity)
+                .environment(playLog)
         }
         .modelContainer(for: CatalogEntry.self)
     }

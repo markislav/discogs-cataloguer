@@ -57,6 +57,7 @@ struct CrateStatsView: View {
         List {
             // The title sits in the list so Cover Flow can sit beside it, under the share button.
             Section { titleRow }
+            ListeningSection()
             Section {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     big(stats.records, "records", detail: stats.copies > stats.records ? "\(stats.copies) copies" : nil)
@@ -246,13 +247,7 @@ struct CrateStatsView: View {
         .toolbar {
             // The big title is in the list (beside Cover Flow), so the bar shows none.
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-            ToolbarItem(placement: .topBarTrailing) {
-                if let shareImage {
-                    ShareLink(item: shareImage, preview: SharePreview("My crate", image: shareImage)) {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                }
-            }
+            ToolbarItem(placement: .topBarTrailing) { shareMenu }
         }
         .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
         .navigationDestination(for: Drill.self) { d in RecordListView(title: d.title, items: d.items(items)) }
@@ -264,6 +259,35 @@ struct CrateStatsView: View {
             }
             if shareImage == nil || value != nil { renderShareCard() }
         }
+    }
+
+    /// Her crate card, links friends can open (no token in them), and the web crate on another device.
+    private var shareMenu: some View {
+        Menu {
+            if let shareImage {
+                ShareLink(item: shareImage, preview: SharePreview("My crate", image: shareImage)) {
+                    Label("Share my crate card", systemImage: "photo")
+                }
+            }
+            if let shelf = WebCrate.shelf(settings.username) {
+                ShareLink(item: shelf, subject: Text("My record collection"),
+                          message: Text("Have a dig through my records")) {
+                    Label("Share my shelf", systemImage: "square.stack.3d.up")
+                }
+            }
+            if !wants.isEmpty {
+                ShareLink(item: WebCrate.giftList(wants, username: settings.username),
+                          subject: Text("Records I'm after")) {
+                    Label("Share my wantlist for gifts", systemImage: "gift")
+                }
+            }
+            if let open = WebCrate.open(token: settings.discogsToken) {
+                Link(destination: open) { Label("Open in the web crate", systemImage: "safari") }
+            }
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+        }
+        .accessibilityLabel("Share")
     }
 
     @MainActor private func renderShareCard() {
@@ -472,5 +496,38 @@ struct CrateShareCard: View {
             Text(value.formatted()).font(.system(size: 40, weight: .heavy, design: .rounded))
             Text(label.uppercased()).font(.caption.weight(.bold)).opacity(0.8)
         }
+    }
+}
+
+/// Links to the web crate (GitHub Pages). Links for friends carry only her Discogs username;
+/// the link to open it herself carries her token after "#", which browsers never send to a server.
+enum WebCrate {
+    static let base = "https://markislav.github.io/discogs-cataloguer/"
+
+    static func shelf(_ username: String) -> URL? {
+        guard !username.isEmpty, let u = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        return URL(string: "\(base)#/u/\(u)")
+    }
+
+    static func open(token: String) -> URL? {
+        let t = token.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, let enc = t.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+        return URL(string: "\(base)#t=\(enc)")
+    }
+
+    /// A plain-text gift list: the exact pressing of each want (format, colour, label and number),
+    /// so nobody buys the wrong one. Ends with the link to the list with covers.
+    static func giftList(_ wants: [DiscogsItem], username: String) -> String {
+        let lines = wants.sorted { ($0.displayArtist.lowercased(), $0.title) < ($1.displayArtist.lowercased(), $1.title) }
+            .map { w -> String in
+                let pressing = [w.formats.filter { !["Album", "LP", "Stereo"].contains($0) }.joined(separator: ", "),
+                                w.year.map(String.init),
+                                [w.labels.first.map(DisplayName.clean), w.catnos.first].compactMap { $0 }.joined(separator: " ")]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                return "• \(w.displayArtist) – \(DisplayName.clean(w.title))\n  \(pressing)"
+            }
+        var text = "Records I'm after (the exact pressing matters, it's on the second line):\n\n" + lines.joined(separator: "\n")
+        if let shelf = shelf(username) { text += "\n\nWith covers: \(shelf.absoluteString)/gifts" }
+        return text
     }
 }
