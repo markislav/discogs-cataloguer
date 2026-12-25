@@ -11,6 +11,7 @@ struct CrateStatsView: View {
     @State private var value: CollectionValue?
     @State private var shareImage: Image?
     @State private var drill: Drill?
+    @State private var showFlow = false
 
     struct Drill: Hashable, Identifiable {
         let title: String
@@ -26,6 +27,24 @@ struct CrateStatsView: View {
 
     var body: some View {
         List {
+            // The title sits in the list so Cover Flow can sit beside it, under the share button.
+            Section {
+                HStack(alignment: .center) {
+                    Text("My crate").font(.largeTitle.bold())
+                    Spacer()
+                    Button { showFlow = true } label: {
+                        CoverFlowGlyph()
+                            .frame(width: 26, height: 16)
+                            .frame(width: 46, height: 46)
+                            .background(.regularMaterial, in: Circle())
+                            .overlay(Circle().strokeBorder(.primary.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cover Flow: flip through your crate")
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+            }
             Section {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     big(stats.records, "records", detail: stats.copies > stats.records ? "\(stats.copies) copies" : nil)
@@ -214,7 +233,11 @@ struct CrateStatsView: View {
         .crateBackground()
         .hiddenRecordCorner(items: items)
         .navigationTitle("My crate")
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $showFlow) { CoverFlowView(items: items) }
         .toolbar {
+            // The big title is in the list (beside Cover Flow), so the bar shows none.
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             if let shareImage {
                 ShareLink(item: shareImage, preview: SharePreview("My crate", image: shareImage)) {
                     Image(systemName: "square.and.arrow.up")

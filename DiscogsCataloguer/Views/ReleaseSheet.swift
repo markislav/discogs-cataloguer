@@ -78,7 +78,7 @@ struct ReleaseSheet: View {
                             if let colour = colour(of: summary) {
                                 Label(colour, systemImage: "paintpalette.fill")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(swatch(colour) ?? Theme.accent)
+                                    .foregroundStyle(Self.swatch(colour) ?? Theme.accent)
                             }
                             Button { addingToCollection = true } label: {
                                 Label(haveIt ? "Add another copy" : "Bought it: add to collection",
@@ -149,7 +149,7 @@ struct ReleaseSheet: View {
                     Button { Task { await load(c.id) } } label: {
                         HStack(spacing: 12) {
                             Circle()
-                                .fill(swatch(VinylColour.describe(c.formats)) ?? Color.secondary.opacity(0.3))
+                                .fill(Self.swatch(VinylColour.describe(c.formats)) ?? Color.secondary.opacity(0.3))
                                 .overlay(Circle().strokeBorder(.secondary.opacity(0.4), lineWidth: 0.5))
                                 .frame(width: 22, height: 22)
                             VStack(alignment: .leading, spacing: 2) {
@@ -200,7 +200,8 @@ struct ReleaseSheet: View {
     }
 
     /// A dot of roughly the right colour, from the first colour word in the name.
-    private func swatch(_ name: String) -> Color? {
+    /// A colour for Discogs' colour text ("Red Translucent" → red). Also used by Cover Flow.
+    static func swatch(_ name: String) -> Color? {
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
         let table: [(Set<String>, Color)] = [
             (["red", "ruby", "crimson", "scarlet", "cherry", "blood", "oxblood", "burgundy", "maroon"], .red),
