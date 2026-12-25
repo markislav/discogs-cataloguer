@@ -327,9 +327,9 @@ public enum PlayPicker {
     }
 
     public static func pick(from items: [DiscogsItem], plays: [Play], after last: DiscogsItem? = nil,
-                            lean: PickLean = .mix, exclude: Set<Int> = []) -> Pick? {
+                            lean: PickLean = .mix, exclude: Set<Int> = [], logStarted: Date? = nil) -> Pick? {
         var rng = SystemRandomNumberGenerator()
-        return pick(from: items, plays: plays, after: last, lean: lean, exclude: exclude, using: &rng)
+        return pick(from: items, plays: plays, after: last, lean: lean, exclude: exclude, logStarted: logStarted, using: &rng)
     }
 
     static func timeOfDay(_ d: Date, _ calendar: Calendar) -> String {
