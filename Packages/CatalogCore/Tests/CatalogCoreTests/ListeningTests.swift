@@ -134,6 +134,24 @@ final class PlayPickerTests: XCTestCase {
     }
 }
 
+final class PickReasonTests: XCTestCase {
+    func testNeverClaimsUnplayedForRecordsFromBeforeTheLog() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_798_000_000)       // December 2026
+        let logStarted = now - 7 * 86_400
+        let old = rec(1, "Sting", "The Dream Of The Blue Turtles", added: "2019-05-01T00:00:00Z")
+        var rng = Seeded(state: 3)
+        let waiting = PlayPicker.pick(from: [old], plays: [], lean: .waiting, logStarted: logStarted, now: now, calendar: cal, using: &rng)
+        XCTAssertEqual(waiting?.reason, "In your crate since 2019")
+        let fresh = PlayPicker.pick(from: [old], plays: [], lean: .unfamiliar, logStarted: logStarted, now: now, calendar: cal, using: &rng)
+        XCTAssertEqual(fresh?.reason, "Not in your listening log yet")
+        // Bought after the log began, so Crate would have seen a play.
+        let recent = rec(2, "Bangles", "Everything", added: "2026-12-22T00:00:00Z")
+        let newOne = PlayPicker.pick(from: [recent], plays: [], lean: .unfamiliar, logStarted: logStarted, now: now, calendar: cal, using: &rng)
+        XCTAssertEqual(newOne?.reason, "You haven't played it since you got it")
+    }
+}
+
 final class HeardMatchTests: XCTestCase {
     func testArtistNamesMatchLoosely() {
         let items = [rec(1, "Panic! At The Disco", "A Fever You Can't Sweat Out", formats: ["CD", "Album"]),

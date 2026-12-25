@@ -13,6 +13,9 @@ struct ListeningSection: View {
             if let now = playLog.nowPlaying, let item = library.ownedItem(now.releaseId) {
                 Button { showListening = true } label: { NowPlayingRow(item: item, now: now) }
                     .buttonStyle(.plain)
+                if playLog.isOverdue(), let next = playLog.nextSide {
+                    SideCatchUp(next: next)
+                }
             } else {
                 Button { showListening = true } label: {
                     HStack(spacing: 14) {
@@ -30,6 +33,7 @@ struct ListeningSection: View {
             }
         }
         .sheet(isPresented: $showListening) { ListeningView() }
+        .onAppear { playLog.settleOverdue() }
     }
 
     private var subtitle: String {
@@ -38,6 +42,27 @@ struct ListeningSection: View {
         return minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min of records this month"
              : minutes > 0 ? "\(minutes) min of records this month"
              : "Let Crate pick one, or listen and log it"
+    }
+}
+
+/// The side ended a while ago and nobody said: ask, rather than guess, whether the next side got a spin.
+struct SideCatchUp: View {
+    let next: Side
+    @Environment(PlayLogStore.self) private var playLog
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Did \(next.label.isEmpty ? "the next side" : next.label) get a spin too?").font(.subheadline.weight(.semibold))
+            HStack(spacing: 10) {
+                Button("Yes") { withAnimation { playLog.playedNextSide() } }
+                    .buttonStyle(.borderedProminent)
+                Button("No, that was it") { withAnimation { playLog.stop() } }
+                    .buttonStyle(.bordered)
+            }
+            .controlSize(.small)
+        }
+        .tint(Theme.accent)
+        .padding(.vertical, 4)
     }
 }
 
@@ -86,6 +111,8 @@ struct ListeningView: View {
     @State private var skipped: Set<Int> = []
     @State private var openRelease: ReleaseRef?
     @State private var stats: ListeningStats?
+    @State private var searching = false
+    @State private var canListen = !SongListener.unavailable
 
     var body: some View {
         NavigationStack {
@@ -102,6 +129,7 @@ struct ListeningView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
+            .sheet(isPresented: $searching) { ShelfSearch() }
             .task(id: playLog.plays.count) { refreshStats() }
             .onDisappear { listener.cancel() }
         }
@@ -136,6 +164,9 @@ struct ListeningView: View {
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
 
+            if playLog.isOverdue(), let next = playLog.nextSide {
+                SideCatchUp(next: next)
+            }
             if let side = playLog.currentSide {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let elapsed = Int(context.date.timeIntervalSince(now.sideStarted))
@@ -203,10 +234,25 @@ struct ListeningView: View {
 
     @ViewBuilder private var putOn: some View {
         Section {
-            listenButton
+            Button { searching = true } label: {
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle().fill(Theme.accent.opacity(0.15)).frame(width: 48, height: 48)
+                        Image(systemName: "magnifyingglass").font(.title2).foregroundStyle(Theme.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("What's on?").font(.headline)
+                        Text("Find it on your shelf and start the log").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+            }
+            .buttonStyle(.plain)
+            if canListen { listenButton }
             switch listener.state {
             case .failed(let message):
                 Text(message).font(.footnote).foregroundStyle(.secondary)
+                    .onAppear { if SongListener.unavailable { withAnimation { canListen = false } } }
             case .choose(let song, let options):
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\"\(song)\" is on more than one of your records. Which is on?").font(.subheadline)
@@ -222,7 +268,8 @@ struct ListeningView: View {
             default: EmptyView()
             }
         } footer: {
-            Text("Crate listens for a few seconds and finds the record on your shelf. Nothing is recorded or kept.")
+            Text(canListen ? "Listen hears a few seconds and finds the record on your shelf. Nothing is recorded or kept."
+                           : "You can also tap Playing it now on any of your records.")
         }
 
         Section {
@@ -319,14 +366,34 @@ struct ListeningView: View {
         let last = playLog.recentRelease().flatMap { library.ownedItem($0) }
         withAnimation(.snappy) {
             pick = PlayPicker.pick(from: library.library.items, plays: playLog.plays, after: last, lean: playLog.lean,
-                                   exclude: skipped)
+                                   exclude: skipped, logStarted: playLog.logStarted)
         }
-        if pick == nil, !skipped.isEmpty { skipped = []; pick = PlayPicker.pick(from: library.library.items, plays: playLog.plays, after: last, lean: playLog.lean) }
+        if pick == nil, !skipped.isEmpty {
+            skipped = []
+            pick = PlayPicker.pick(from: library.library.items, plays: playLog.plays, after: last, lean: playLog.lean,
+                                   logStarted: playLog.logStarted)
+        }
     }
 
     // MARK: The log
 
     @ViewBuilder private func log(_ s: ListeningStats) -> some View {
+        if playLog.plays.isEmpty {
+            Section("Your listening") {
+                Label {
+                    Text("Put a record on and Crate starts counting: time at the turntable, most played, records still waiting for a spin, and when the stylus wants a clean.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "chart.bar.xaxis").foregroundStyle(Theme.accent)
+                }
+                .padding(.vertical, 4)
+            }
+        } else {
+            logDetails(s)
+        }
+    }
+
+    @ViewBuilder private func logDetails(_ s: ListeningStats) -> some View {
         Section("Your listening") {
             HStack(spacing: 0) {
                 number(Self.hours(s.minutesThisMonth), "this month")
@@ -427,5 +494,54 @@ extension Notification.Name { static let crateShake = Notification.Name("crateSh
 extension View {
     func onShake(_ action: @escaping () -> Void) -> some View {
         onReceive(NotificationCenter.default.publisher(for: .crateShake)) { _ in action() }
+    }
+}
+
+/// "What's on?": type a few letters, tap the record, and it's playing. Works offline.
+struct ShelfSearch: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(PlayLogStore.self) private var playLog
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var hits: [DiscogsItem] {
+        library.index.search(query, limit: 60).filter { $0.kind == .collection && ListeningStats.playable($0) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text("Type an artist or title.").foregroundStyle(.secondary)
+                } else if hits.isEmpty {
+                    Text("Nothing on your shelf matches that.").foregroundStyle(.secondary)
+                }
+                ForEach(hits, id: \.releaseId) { item in
+                    Button {
+                        Task { await playLog.start(item.releaseId, settings: settings) }
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 12) {
+                            CoverImage(url: item.thumb.flatMap(URL.init(string:)), title: item.displayTitle, size: 48)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(DisplayName.clean(item.title)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Text(item.displayArtist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text([CrateStats.format(of: item.formats), item.year.map(String.init)].compactMap { $0 }
+                                        .joined(separator: " · ")).jCard()
+                            }
+                            Spacer()
+                            Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Theme.accent)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .crateBackground()
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Artist or title")
+            .navigationTitle("What's on?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
     }
 }

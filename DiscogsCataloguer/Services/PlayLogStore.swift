@@ -23,6 +23,12 @@ final class PlayLogStore {
     private(set) var tracklists: [Int: [Track]] = [:]
     var lean: PickLean = .mix { didSet { save() } }
     private(set) var stylusCleaned: Date?
+    /// When Crate started counting. Before this it knows nothing about what she played.
+    private(set) var logStarted = Date()
+
+    /// One store for the app and for the Flipped / Done buttons on the notification, which can
+    /// arrive with the app in the background.
+    static let shared = PlayLogStore()
 
     private struct Saved: Codable {
         var plays: [Play]
@@ -30,6 +36,7 @@ final class PlayLogStore {
         var tracklists: [Int: [Track]]?
         var lean: PickLean?
         var stylusCleaned: Date?
+        var logStarted: Date?
     }
 
     private let fileURL: URL = {
@@ -45,11 +52,14 @@ final class PlayLogStore {
             tracklists = saved.tracklists ?? [:]
             lean = saved.lean ?? .mix
             stylusCleaned = saved.stylusCleaned
+            logStarted = saved.logStarted ?? saved.plays.map(\.started).min() ?? Date()
         }
+        save()
     }
 
     private func save() {
-        let saved = Saved(plays: plays, nowPlaying: nowPlaying, tracklists: tracklists, lean: lean, stylusCleaned: stylusCleaned)
+        let saved = Saved(plays: plays, nowPlaying: nowPlaying, tracklists: tracklists, lean: lean, stylusCleaned: stylusCleaned,
+                          logStarted: logStarted)
         if let data = try? JSONEncoder().encode(saved) { try? data.write(to: fileURL, options: .atomic) }
     }
 
@@ -117,6 +127,37 @@ final class PlayLogStore {
                                ended: ended, heard: now.heard, to: plays)
     }
 
+    /// The side after the one that's on, if there is one.
+    var nextSide: Side? {
+        guard let now = nowPlaying else { return nil }
+        let all = sides(of: now.releaseId)
+        guard let i = all.firstIndex(where: { $0.name == now.side }), i + 1 < all.count else { return nil }
+        return all[i + 1]
+    }
+
+    /// The side should have finished a while ago and nobody said so.
+    func isOverdue(at date: Date = .now) -> Bool {
+        guard let now = nowPlaying else { return false }
+        let elapsed = date.timeIntervalSince(now.sideStarted)
+        if let length = currentSide?.seconds { return elapsed > Double(length) + 180 }
+        return elapsed > 45 * 60
+    }
+
+    /// She came back after the side ended. If there's no side left, it's finished: log it and stop.
+    func settleOverdue() {
+        if isOverdue(), nextSide == nil { stop() }
+    }
+
+    /// "Yes, the next side got a spin": it started when the last one ended.
+    func playedNextSide() {
+        guard let current = nowPlaying, let next = nextSide else { stop(); return }
+        let ended = current.sideStarted.addingTimeInterval(TimeInterval(currentSide?.seconds ?? 20 * 60))
+        finishSide()
+        nowPlaying = NowPlaying(releaseId: current.releaseId, side: next.name, sideStarted: ended, heard: current.heard)
+        save()
+        if isOverdue() { settleOverdue() } else { scheduleFlipReminder() }
+    }
+
     /// The record that just finished or is on: what a pick should follow.
     func recentRelease() -> Int? {
         if let now = nowPlaying { return now.releaseId }
@@ -144,8 +185,40 @@ final class PlayLogStore {
             content.title = "Time to flip"
             content.body = "\(sideLabel.isEmpty ? "The record" : sideLabel) has finished."
             content.sound = .default
+            content.categoryIdentifier = FlipNotifications.category
             try? await center.add(UNNotificationRequest(identifier: "flip", content: content,
                                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: fire, repeats: false)))
         }
     }
+}
+
+/// The Flipped and Done buttons on the "Time to flip" notification: tap one from the Lock Screen
+/// and the side is logged without opening Crate.
+final class FlipNotifications: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = FlipNotifications()
+    static let category = "flip"
+
+    func register() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let flipped = UNNotificationAction(identifier: "flipped", title: "Flipped it")
+        let done = UNNotificationAction(identifier: "done", title: "Done for now")
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.category, actions: [flipped, done],
+                                                                 intentIdentifiers: [])])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let action = response.actionIdentifier
+        await MainActor.run {
+            switch action {
+            case "flipped": PlayLogStore.shared.flip()
+            case "done": PlayLogStore.shared.stop()
+            default: break
+            }
+        }
+    }
+
+    /// Show it even when Crate is open.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions { [.banner, .sound] }
 }

@@ -103,10 +103,18 @@ final class SongListener {
 
     func reset() { state = .idle }
 
+    /// Set once Apple has refused song matching for this app (free signing can't switch it on).
+    static var unavailable: Bool {
+        get { UserDefaults.standard.bool(forKey: "listenUnavailable") }
+        set { UserDefaults.standard.set(newValue, forKey: "listenUnavailable") }
+    }
+
     static func explain(_ error: Error) -> String {
         let ns = error as NSError
         if ns.domain == "com.apple.ShazamKit" || ns.domain.contains("Shazam") {
-            return "Apple's song matching didn't answer. It may need ShazamKit switched on for this app on Apple's developer site, which needs a paid developer account. You can still tap a record and choose Playing it now. (\(ns.localizedDescription))"
+            // 202: the match attempt was refused, which is what free signing gets.
+            if ns.code == 202 { unavailable = true }
+            return "Listening isn't available on this copy of Crate yet. Search your shelf instead."
         }
         if ns.domain == NSOSStatusErrorDomain || ns.localizedDescription.lowercased().contains("microphone") {
             return "Crate can't use the microphone. Turn it on in Settings → Crate → Microphone."

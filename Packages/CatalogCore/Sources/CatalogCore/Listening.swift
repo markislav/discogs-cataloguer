@@ -232,8 +232,12 @@ public enum PlayPicker {
     struct Scored { let item: DiscogsItem; let score: Double; let reason: String }
     public static func pick<R: RandomNumberGenerator>(
         from items: [DiscogsItem], plays: [Play], after last: DiscogsItem? = nil, lean: PickLean = .mix,
-        exclude: Set<Int> = [], now: Date = .now, calendar: Calendar = .current, using rng: inout R
+        exclude: Set<Int> = [], logStarted: Date? = nil, now: Date = .now, calendar: Calendar = .current,
+        using rng: inout R
     ) -> Pick? {
+        // Before the log began Crate knows nothing about what she played, so an unlogged record
+        // is only "not played" if she got it after Crate started counting.
+        let since = logStarted ?? plays.map(\.started).min() ?? now
         var seen = Set<Int>()
         let owned = items.filter { $0.kind == .collection && ListeningStats.playable($0) && seen.insert($0.releaseId).inserted }
         let playsById = Dictionary(grouping: plays, by: \.releaseId)
@@ -288,18 +292,21 @@ public enum PlayPicker {
                 parts.append((1 * weights.fav, "You have \(artistCounts[artist]!) by \(DisplayName.clean(item.artist))"))
             }
             // Waiting: the longer since it was last on (or since she got it), the stronger.
-            let lastOn = mine.map(\.ended).max() ?? item.added.flatMap { iso.date(from: $0) }
+            let addedOn = item.added.flatMap { iso.date(from: $0) }
+            let gotItSinceLog = addedOn.map { $0 >= since } ?? false
+            let lastOn = mine.map(\.ended).max() ?? addedOn
             if let lastOn {
                 let days = now.timeIntervalSince(lastOn) / 86_400
                 if days > 30 {
-                    let reason = mine.isEmpty ? "Not played since you added it in \(year(lastOn, calendar))"
-                                              : "Not played since \(monthName(lastOn, now, calendar))"
+                    let reason = !mine.isEmpty ? "Not played since \(monthName(lastOn, now, calendar))"
+                        : gotItSinceLog ? "Not played since you got it in \(monthName(lastOn, now, calendar))"
+                        : "In your crate since \(year(lastOn, calendar))"
                     parts.append((min(days / 60, 3) * weights.wait, reason))
                 }
             }
             // New to you: never played, and an artist she has little of.
             if mine.isEmpty {
-                parts.append((2 * weights.new, "You haven't played it yet"))
+                parts.append((2 * weights.new, gotItSinceLog ? "You haven't played it since you got it" : "Not in your listening log yet"))
                 if (artistCounts[artist] ?? 0) == 1 { parts.append((1 * weights.new, "The only \(DisplayName.clean(item.artist)) record you have")) }
             }
             let score = parts.map(\.0).reduce(0, +)

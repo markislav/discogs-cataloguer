@@ -7,7 +7,9 @@ struct DiscogsCataloguerApp: App {
     @State private var library = LibraryStore()
     @State private var history = CheckHistory()
     @State private var connectivity = Connectivity()
-    @State private var playLog = PlayLogStore()
+    @State private var playLog = PlayLogStore.shared
+
+    init() { FlipNotifications.shared.register() }
 
     var body: some Scene {
         WindowGroup {
