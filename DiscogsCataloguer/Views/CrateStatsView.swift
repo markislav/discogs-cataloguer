@@ -25,26 +25,29 @@ struct CrateStatsView: View {
         return items.filter { $0.kind == .wantlist && seen.insert($0.releaseId).inserted }
     }
 
+    /// "My crate" with the Cover Flow button beside it.
+    private var titleRow: some View {
+        HStack(alignment: .center) {
+            Text("My crate").font(.largeTitle.bold())
+            Spacer()
+            Button { showFlow = true } label: {
+                CoverFlowGlyph()
+                    .frame(width: 26, height: 16)
+                    .frame(width: 46, height: 46)
+                    .background(.regularMaterial, in: Circle())
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cover Flow: flip through your crate")
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+    }
+
     var body: some View {
         List {
             // The title sits in the list so Cover Flow can sit beside it, under the share button.
-            Section {
-                HStack(alignment: .center) {
-                    Text("My crate").font(.largeTitle.bold())
-                    Spacer()
-                    Button { showFlow = true } label: {
-                        CoverFlowGlyph()
-                            .frame(width: 26, height: 16)
-                            .frame(width: 46, height: 46)
-                            .background(.regularMaterial, in: Circle())
-                            .overlay(Circle().strokeBorder(.primary.opacity(0.08)))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Cover Flow: flip through your crate")
-                }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-            }
+            Section { titleRow }
             Section {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     big(stats.records, "records", detail: stats.copies > stats.records ? "\(stats.copies) copies" : nil)
