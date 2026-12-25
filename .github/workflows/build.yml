@@ -1,8 +1,11 @@
 name: Build
 
 on:
+  # The web crate has its own workflow (pages.yml); changes only there don't need a Mac.
   push:
+    paths-ignore: ['web/**', '.github/workflows/pages.yml']
   pull_request:
+    paths-ignore: ['web/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 concurrency:

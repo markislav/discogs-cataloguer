@@ -240,6 +240,17 @@ design/      App icon SVGs (neon cassette face)
 
 ---
 
+## 8a. The web crate (`web/`)
+
+A browser version of **My crate**, so it works on any device without Xcode. Started at the owner's request ("What's the build effort to get my crate functionality into a web app to start?", then "Yeah let's go"). Plain static files, no build step, no framework: `index.html`, `styles.css`, `js/core.js` (ported CatalogCore logic: `cleanName`, `libraryItem`, vinyl colour, `crateStats`, `itemsMatching`, medium and A to Z), `js/discogs.js`, `js/store.js`, `js/app.js` (connect, My crate, lists, settings, details sheet), `js/flow.js` (Cover Flow), `sw.js` (offline), `manifest.webmanifest`, `icons/` (from `design/app-icon.svg`).
+- **Discogs from the browser:** the token goes in the `token` query parameter, not a header, so requests are simple GETs with no CORS pre-flight. One request a second (Discogs allows 60 a minute). `/oauth/identity` gives the username, so she only pastes a token. **Not yet tried against live Discogs** (unreachable from the container); if the browser is refused, the fallback is a tiny relay such as a Cloudflare Worker.
+- **Storage:** the collection is kept in `localStorage` (about 1 MB for 1,235 records) and refreshed when older than 12 hours. The token stays on the device. Covers are cached by the service worker once seen.
+- **Cover Flow on the web** draws only the cards within 7 of the middle (its own drag, flick, wheel and keyboard handling, not a scroll view), so it stays smooth with 1,000+ records. Same per-format styles as the app; the disc, CD or tape exists only on the middle card.
+- **Keep `core.js` in step with CatalogCore** when a crate rule changes in Swift.
+- **Deploy:** `.github/workflows/pages.yml` publishes `web/` to GitHub Pages on pushes that touch `web/`. `build.yml` ignores `web/**`, so web-only changes don't use the Mac runner. Pages must be switched on once in the repo settings (Settings → Pages → Source: GitHub Actions); the session proxy can't do it. URL: `https://markislav.github.io/discogs-cataloguer/`.
+- **Testing here:** serve `web/` with `python3 -m http.server`, then drive it with Playwright, routing `api.discogs.com` and `i.discogs.com` to made-up data.
+- **Not built yet:** the record corner, Check and Add (photos, Gemini, matching).
+
 ## 9. The journey log
 
 The owner wants to present the whole development story once the app is finished. **`docs/JOURNEY.md`** tells it chapter by chapter. After each milestone, add a chapter:
