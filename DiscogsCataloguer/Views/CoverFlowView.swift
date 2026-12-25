@@ -358,9 +358,11 @@ private struct FlowCard: View {
         case .cassette:
             ZStack {
                 if isCentre {
-                    // Rises far enough to show its label and reels.
-                    CassetteShell(record: record, width: size.width * 0.96)
-                        .offset(y: settled ? -size.height * 0.64 : -size.height * 0.1)
+                    // In a tall case the tape stands on its side and comes out of the open
+                    // right-hand edge, like a real one, label reading down like a spine.
+                    CassetteShell(record: record, width: size.height * 0.88)
+                        .rotationEffect(.degrees(90))
+                        .offset(x: settled ? size.width * 0.62 : 0)
                 }
                 CassetteCase(record: record, size: size, sharp: sharp)
             }
