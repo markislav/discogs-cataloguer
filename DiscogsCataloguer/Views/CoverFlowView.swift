@@ -407,7 +407,8 @@ private struct SharpImage: View {
 
 // MARK: - Formats
 
-private struct VinylDisc: View {
+/// A record in its Discogs colour (picture discs show the art). Also peeks out of sleeves on the Coloured vinyl page.
+struct VinylDisc: View {
     let record: FlowRecord
     let size: CGFloat
     let sharp: Bool

@@ -168,7 +168,7 @@ Christine hunts colour variants: "one of the best most helpful things".
   - The advisor finds that colour pressing (from search hits, or one extra `masterVersions` call) and makes it a **pick** (+60, reason first).
   - If it turns out she owns that exact release, it's "You have it". If Discogs can't find the variant, it falls back to "You have it, another pressing".
 - **Wantlist by colour** (`wantNote`): "The Red Translucent one you want!", "You want the red one. This one isn't.", "Check the colour." These apply only when every wantlist entry for the album is coloured; otherwise any pressing will do.
-- **Taste:** `TasteProfile.colouredShare` (the coloured share of her vinyl, with at least 10 vinyl records) gives "Coloured vinyl, like 40% of your records" when it's at least 10%. **My crate** has a "Coloured vinyl" row under Formats.
+- **Taste:** `TasteProfile.colouredShare` (the coloured share of her vinyl, with at least 10 vinyl records) gives "Coloured vinyl, like 40% of your records" when it's at least 10%. **My crate** has a "Coloured vinyl" row under Formats. Its page shows each record peeking out of its sleeve in its Discogs colour (`PeekingSleeve`, reusing Cover Flow's `VinylDisc`); the first tap slides the record out, the second opens the release.
 - **Release details for a record she owns** lead with "In your collection", drop "Not today: add to wantlist", and offer "Add another copy" instead of "Bought it". The black-pressings footer says "one of them yours".
 - **Release details:** shows the release's colour, and lists the album's colour variants, most wanted first. Each has a colour dot, "You have this one" or "On your wantlist", and switches the release on tap.
 - **Unverified against live Discogs:**

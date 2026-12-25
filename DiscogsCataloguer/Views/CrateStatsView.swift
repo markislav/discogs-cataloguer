@@ -254,8 +254,8 @@ struct CrateStatsView: View {
             ToolbarItem(placement: .topBarTrailing) { shareMenu }
         }
         .sheet(item: $openRelease) { ReleaseSheet(ref: $0) }
-        .navigationDestination(for: Drill.self) { d in RecordListView(title: d.title, items: d.items(items)) }
-        .navigationDestination(item: $drill) { d in RecordListView(title: d.title, items: d.items(items)) }
+        .navigationDestination(for: Drill.self) { d in RecordListView(title: d.title, items: d.items(items), discs: d.filter == nil) }
+        .navigationDestination(item: $drill) { d in RecordListView(title: d.title, items: d.items(items), discs: d.filter == nil) }
         .task {
             // Draw the share card once, after the page is up and the value is in (or isn't coming).
             if settings.isConfigured, value == nil {
@@ -365,7 +365,11 @@ struct CrateStatsView: View {
 struct RecordListView: View {
     let title: String
     let items: [DiscogsItem]
+    /// Coloured vinyl: each record peeks out of its sleeve in its own colour, like Cover Flow.
+    var discs = false
     @State private var openRelease: ReleaseRef?
+    /// The tile whose record is slid right out (first tap); a second tap opens it.
+    @State private var revealed: Int?
 
     private var years: String? {
         let ys = items.compactMap(\.year).filter { $0 > 1800 }
@@ -378,18 +382,30 @@ struct RecordListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: discs ? 108 : 100), spacing: 12)], spacing: 16) {
                     ForEach(items) { item in
-                        Button { openRelease = ReleaseRef(releaseId: item.releaseId) } label: {
+                        Button {
+                                if discs && revealed != item.releaseId {
+                                    withAnimation(.spring(duration: 0.45)) { revealed = item.releaseId }
+                                } else {
+                                    openRelease = ReleaseRef(releaseId: item.releaseId)
+                                }
+                            } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                CoverImage(url: item.largeCover.flatMap(URL.init(string:)), title: item.displayTitle, size: 104, cornerRadius: 8)
-                                    .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                                if discs {
+                                    PeekingSleeve(item: item, revealed: revealed == item.releaseId)
+                                } else {
+                                    CoverImage(url: item.largeCover.flatMap(URL.init(string:)), title: item.displayTitle, size: 104, cornerRadius: 8)
+                                        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                                }
                                 Text(DisplayName.clean(item.title)).font(.caption.weight(.semibold)).lineLimit(2)
-                                Text([CrateStats.format(of: item.formats), item.year.map(String.init)].compactMap { $0 }
+                                Text([discs ? (VinylColour.name(of: item.formats) ?? "Vinyl") : CrateStats.format(of: item.formats),
+                                       item.year.map(String.init)].compactMap { $0 }
                                         .joined(separator: " · "))
+                                    .lineLimit(discs ? 2 : 1)
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
-                            .frame(width: 104, alignment: .leading)
+                            .frame(width: discs ? 110 : 104, alignment: .leading)
                         }
                         .buttonStyle(.plain)
                     }
@@ -573,5 +589,34 @@ enum WebCrate {
               let code = (response as? HTTPURLResponse)?.statusCode else { return nil }
         if code == 200 { return true }
         return [401, 403, 404].contains(code) ? false : nil
+    }
+}
+
+
+/// A sleeve with its coloured record slid part way out to the right. The record slides out once
+/// when the tile first appears (not with Reduce Motion).
+private struct PeekingSleeve: View {
+    let item: DiscogsItem
+    /// Tapped: the record slides most of the way out.
+    var revealed = false
+    @State private var out = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let sleeve: CGFloat = 72
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            VinylDisc(record: FlowRecord(item: item, copies: 1), size: sleeve * 0.94, sharp: false)
+                .offset(x: revealed ? sleeve * 0.5 : out || reduceMotion ? sleeve * 0.22 : 0)
+                .rotationEffect(.degrees(revealed && !reduceMotion ? 25 : 0))
+                .padding(.leading, sleeve * 0.03)
+            CoverImage(url: item.largeCover.flatMap(URL.init(string:)), title: item.displayTitle, size: sleeve, cornerRadius: 4)
+                .shadow(color: .black.opacity(0.25), radius: 3, x: 2)
+        }
+        .frame(width: 110, height: sleeve, alignment: .leading)
+        .onAppear {
+            guard !out, !reduceMotion else { return }
+            withAnimation(.spring(duration: 0.6).delay(0.1)) { out = true }
+        }
+        .accessibilityHidden(true)
     }
 }
