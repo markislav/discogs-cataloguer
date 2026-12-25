@@ -54,6 +54,8 @@ public struct ReleaseSummary: Identifiable, Hashable, Sendable {
     public let thumbURL: URL?
     public var genres: [String] = []
     public var styles: [String] = []
+    /// The playable tracks, with lengths when Discogs has them.
+    public var tracks: [Track] = []
     public var webURL: URL { URL(string: "https://www.discogs.com/release/\(id)")! }
 }
 
@@ -337,6 +339,7 @@ public actor DiscogsClient {
         )
         summary.genres = r["genres"]?.stringArray ?? []
         summary.styles = r["styles"]?.stringArray ?? []
+        summary.tracks = Tracklist.parse(r)
         return summary
     }
 }

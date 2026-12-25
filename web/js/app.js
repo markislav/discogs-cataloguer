@@ -1,12 +1,14 @@
 // Crate on the web: connect Discogs, keep her collection in the browser, show My crate.
-import { crateStats, itemsMatching, displayArtist, largeCover, cleanName, vinylColour, formatOf } from './core.js';
-import { whoAmI, downloadLibrary, collectionValue, release } from './discogs.js';
+import { crateStats, itemsMatching, displayArtist, largeCover, cleanName, vinylColour, formatOf, sortKey } from './core.js';
+import { whoAmI, downloadLibrary, collectionValue, release, publicLibrary } from './discogs.js';
 import { savedToken, saveToken, savedLibrary, saveLibrary, forget, isStale } from './store.js';
 import { openFlow } from './flow.js';
 
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
-const state = { library: savedLibrary(), token: savedToken(), value: null, syncing: null, error: null };
+const state = { library: savedLibrary(), token: savedToken(), value: null, syncing: null, error: null, guest: null };
+/** The collection on screen: hers, or the shared one a friend is looking at. */
+const lib = () => state.guest?.library ?? state.library;
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = x => x.toLocaleString('en-AU');
@@ -29,6 +31,9 @@ const cover = (item, cls = 'cover', large = false) => {
 
 function route() {
   const [, page, type, value] = location.hash.split('/');
+  // A shared shelf (#/u/name, #/u/name/gifts) works for anyone, with no token.
+  if (page === 'u' && type) return renderShelf(decodeURIComponent(type), value);
+  state.guest = null;
   if (!state.token || !state.library) return renderConnect();
   if (page === 'list') return renderList(decodeURIComponent(type), decodeURIComponent(value ?? ''));
   if (page === 'settings') return renderSettings();
@@ -239,7 +244,7 @@ function renderSettings() {
 // MARK: Release details
 
 async function openRelease(id) {
-  const items = state.library.items;
+  const items = lib().items;
   const mine = items.filter(i => i.releaseId === id);
   const item = mine[0];
   if (!item) return;
@@ -255,7 +260,7 @@ async function openRelease(id) {
       <h2>${esc(cleanName(item.title))}</h2>
       <div class="by">${esc(displayArtist(item))}</div>
       <div class="jcard">${esc([formatOf(item.formats), item.year, colour].filter(Boolean).join(' · '))}</div>
-      ${owned ? `<div class="owned-line">In your collection${owned > 1 ? ` (${owned} copies)` : ''}</div>`
+      ${state.guest ? '' : owned ? `<div class="owned-line">In your collection${owned > 1 ? ` (${owned} copies)` : ''}</div>`
               : wanted ? `<div class="owned-line" style="color:var(--wanted)">On your wantlist</div>` : ''}
       <div class="facts">
         ${fact('Label', item.labels[0] && [cleanName(item.labels[0]), item.catnos[0]].filter(Boolean).join(' · '))}
@@ -272,7 +277,7 @@ async function openRelease(id) {
   render(null);
   sheet.hidden = false;
   sheet.querySelector('[data-close]').focus();
-  try { const full = await release(id, state.token); if (!sheet.hidden) render(full); } catch { /* offline: what we have is enough */ }
+  try { const full = await release(id, state.guest ? null : state.token); if (!sheet.hidden) render(full); } catch { /* offline: what we have is enough */ }
 }
 export { openRelease };
 
@@ -288,9 +293,83 @@ app.addEventListener('click', e => {
   if (h) location.hash = h.dataset.href;
 });
 
+// MARK: A shared shelf (what friends see)
+
+const guestKey = u => `crate.shelf.${u.toLowerCase()}`;
+
+async function renderShelf(username, sub) {
+  if (state.guest?.username !== username) {
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(guestKey(username))); } catch {}
+    state.guest = { username, library: saved, error: null, loading: !saved };
+    if (!saved) {
+      app.innerHTML = `<div class="page"><div class="connect"><img class="logo" src="icons/icon-192.png" alt="">
+        <h1>${esc(username)}'s crate</h1><div class="progress"><p id="shelf-progress">Fetching the collection from Discogs…</p></div></div></div>`;
+      try {
+        const library = await publicLibrary(username, (done, total, kind) => {
+          const p = document.getElementById('shelf-progress');
+          if (p) p.textContent = kind === 'collection' ? `Fetching the collection… ${n(done)} of ${n(total)}` : 'Fetching the wantlist…';
+        });
+        state.guest.library = library;
+        try { sessionStorage.setItem(guestKey(username), JSON.stringify(library)); } catch {}
+      } catch (err) {
+        state.guest.error = err.message;
+      }
+      state.guest.loading = false;
+      if (!location.hash.startsWith(`#/u/${encodeURIComponent(username)}`)) return;
+    }
+  }
+  const g = state.guest;
+  if (g.error || !g.library) {
+    app.innerHTML = `<div class="page"><div class="connect"><img class="logo" src="icons/icon-192.png" alt="">
+      <h1>${esc(username)}'s crate</h1><p class="error">${esc(g.error ?? "Couldn't load this collection.")}</p>
+      <p>If it's yours: on Discogs, go to Settings → Privacy and make your collection and wantlist public.</p></div></div>`;
+    return;
+  }
+  const base = `#/u/${encodeURIComponent(username)}`;
+  const uniq = kind => [...new Map(g.library.items.filter(i => i.kind === kind).map(i => [i.releaseId, i])).values()];
+  const owned = uniq('collection').sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  const wants = uniq('wantlist').sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  const gifts = sub === 'gifts';
+  const row = (i, giftLine) => `<button class="record" data-release="${i.releaseId}">${cover(i, 'cover sm')}
+    <span class="grow"><div class="t">${esc(cleanName(i.title))}</div><div class="a">${esc(displayArtist(i))}</div>
+    <div class="jcard">${esc(giftLine ? [i.formats.join(', '), i.year, i.catnos[0]].filter(Boolean).join(' · ')
+                                      : [formatOf(i.formats), i.year, vinylColour(i)].filter(Boolean).join(' · '))}</div></span></button>`;
+  app.innerHTML = `
+    <div class="page">
+      <div class="title-row">
+        <h1>${esc(username)}'s ${gifts ? 'wantlist' : 'crate'}</h1>
+        ${gifts ? '' : `<button class="flow-btn" id="open-flow" aria-label="Cover Flow: flip through the crate">${icons.flow}</button>`}
+      </div>
+      <div class="tabs" role="tablist">
+        <a role="tab" aria-selected="${!gifts}" href="${base}">Collection · ${n(owned.length)}</a>
+        <a role="tab" aria-selected="${gifts}" href="${base}/gifts">Wantlist · ${n(wants.length)}</a>
+      </div>
+      ${gifts ? `<p class="section-foot">Thinking of a gift? These are the exact pressings wanted: the format line says which one (colour, catalogue number). Anything here isn't owned yet.</p>`
+              : `<input class="field" id="shelf-search" type="search" placeholder="Search ${n(owned.length)} records" autocomplete="off">`}
+      <div class="card flush rows" id="shelf-rows">${(gifts ? wants : owned).map(i => row(i, gifts)).join('') || '<p class="muted" style="padding:16px">Nothing here yet.</p>'}</div>
+      <p class="footnote">From Discogs, updated ${ago(g.library.syncedAt)}. Made with Crate.</p>
+    </div>`;
+  document.getElementById('open-flow')?.addEventListener('click', () => openFlow(g.library.items, id => openRelease(id)));
+  const search = document.getElementById('shelf-search');
+  if (search) search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    const hits = q ? owned.filter(i => `${i.artist} ${i.title} ${i.labels.join(' ')}`.toLowerCase().includes(q)) : owned;
+    document.getElementById('shelf-rows').innerHTML = hits.slice(0, 300).map(i => row(i, false)).join('') || '<p class="muted" style="padding:16px">No matches.</p>';
+  };
+}
+
 // MARK: Start
 
-route();
+// The phone hands over her token in the fragment (#t=…), which never reaches a server.
+// Keep it, take it out of the address bar, and download her collection.
+if (location.hash.startsWith('#t=')) {
+  const token = decodeURIComponent(location.hash.slice(3));
+  history.replaceState(null, '', location.pathname);
+  if (token && token !== state.token) { state.library = null; sync(token); }
+}
+
+if (!location.hash.startsWith('#/u/')) route();
 if (state.token && state.library) {
   if (isStale(state.library)) sync(state.token, true);
   loadValue();

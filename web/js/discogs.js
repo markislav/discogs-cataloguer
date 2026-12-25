@@ -14,9 +14,10 @@ let last = 0;
 async function get(path, token, params = {}) {
   const url = new URL(API + path);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  url.searchParams.set('token', token);
+  if (token) url.searchParams.set('token', token);
   for (let attempt = 0; ; attempt++) {
-    const wait = last + 1050 - Date.now();
+    // Without a token (a friend viewing a shared shelf) Discogs allows 25 a minute.
+    const wait = last + (token ? 1050 : 2500) - Date.now();
     if (wait > 0) await sleep(wait);
     last = Date.now();
     let r;
@@ -26,6 +27,7 @@ async function get(path, token, params = {}) {
       throw new DiscogsError(0, "Couldn't reach Discogs. Check your connection and try again.");
     }
     if (r.status === 429 && attempt < 4) { await sleep(3000 * (attempt + 1)); continue; }
+    if (!token && (r.status === 401 || r.status === 403 || r.status === 404)) throw new DiscogsError(r.status, "This collection isn't public on Discogs, so it can't be shown here.");
     if (r.status === 401 || r.status === 403) throw new DiscogsError(r.status, "Discogs didn't accept that token. Copy it again from Discogs and paste it here.");
     if (!r.ok) throw new DiscogsError(r.status, `Discogs had a problem (error ${r.status}). Try again in a minute.`);
     return r.json();
@@ -69,4 +71,9 @@ export async function collectionValue(username, token) {
 /** The full release, for its details sheet. */
 export function release(id, token) {
   return get(`/releases/${id}`, token);
+}
+
+/** Someone's public collection and wantlist, no token: what a shared shelf link shows. */
+export async function publicLibrary(username, progress = () => {}) {
+  return downloadLibrary(username, null, progress);
 }
