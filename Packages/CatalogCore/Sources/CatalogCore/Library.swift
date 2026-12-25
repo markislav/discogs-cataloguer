@@ -24,7 +24,9 @@ public struct DiscogsItem: Codable, Sendable, Hashable, Identifiable {
 
     public var id: String { "\(kind.rawValue)-\(releaseId)" }
     /// A coloured vinyl pressing, by Discogs' format text.
-    public var isColouredVinyl: Bool { VinylColour.isColoured(formats) }
+    /// Coloured vinyl only: a red cassette shell or a "Limited Edition" CD box isn't what the
+    /// My crate row means (it once counted 7 CDs and 5 cassettes).
+    public var isColouredVinyl: Bool { CrateStats.format(of: formats) == "Vinyl" && VinylColour.isColoured(formats) }
     public var primaryFormat: String { formats.first ?? "?" }
     /// The sharpest cover we have, for anything shown larger than a list row.
     public var largeCover: String? { cover ?? thumb }

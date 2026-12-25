@@ -156,6 +156,19 @@ public actor Identifier {
     }
 
     /// Most specific search first; stop at the first that returns anything.
+    /// A text-search hit fits when the artist and title that were read (or typed) are in it.
+    static func fits(_ c: Candidate, _ e: Evidence) -> Bool {
+        let artist = e.artist ?? "", title = e.title ?? ""
+        if !title.isEmpty { return Recommender.plausible(c, seen: SeenItem(artist: artist, title: title)) }
+        guard !artist.isEmpty else { return true }
+        let parts = Recommender.nameParts(artist)
+        let hitArtist = Text.tokens(c.title.components(separatedBy: " - ").first ?? "", dropStopwords: false)
+        return ([parts.main] + [parts.roman].compactMap { $0 }).contains { name in
+            let names = Text.artistTokens(name)
+            return names.isEmpty || Text.coverage(names, in: hitArtist) >= (names.count <= 2 ? 1 : 0.67)
+        }
+    }
+
     private func search(coverGuesses: Bool = true) async throws {
         let e = evidence
         let fmt = e.format.discogsName
@@ -192,6 +205,9 @@ public actor Identifier {
         for q in queries where !seen.contains(q) {
             seen.insert(q)
             found = try await discogs.searchCandidates(q)
+            // Text searches are fuzzy: Discogs returns its best guess even when nothing fits.
+            // "Jung Kook - Golden" came back as "BTS - Proof". Keep only hits the words back up.
+            if q["barcode"] == nil && q["catno"] == nil { found = found.filter { Self.fits($0, e) } }
             if !found.isEmpty { break }
         }
 

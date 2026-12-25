@@ -92,7 +92,9 @@ final class IdentifierTests: XCTestCase {
     }
 
     func testNothingFoundAsksForDetails() async throws {
-        let search = StubSearch(["artist=Can&release_title=Tago Mago": [cand(9, country: "Germany", catno: "UAS 29 211")]])
+        let tago = Candidate(id: 9, title: "Can - Tago Mago", country: "Germany", year: "1971", formats: ["Vinyl", "LP"],
+                             labels: ["United Artists Records"], catnos: ["UAS 29 211"], identifiers: [])
+        let search = StubSearch(["artist=Can&release_title=Tago Mago": [tago]])
         let id = Identifier(discogs: search, reader: nil)
         let step = try await id.start(onDevice: Evidence(), photos: [])
         XCTAssertEqual(step, .needDetails)
@@ -128,5 +130,34 @@ final class MatcherTests: XCTestCase {
         XCTAssertNil(e.label)
         XCTAssertEqual(e.format, .vinyl)
         XCTAssertEqual(e.country, "Germany")
+    }
+}
+
+final class IdentifierTextSearchTests: XCTestCase {
+    private func golden(_ id: Int, _ title: String) -> Candidate {
+        Candidate(id: id, title: title, country: "Korea", year: "2023", formats: ["CD", "Album"],
+                  labels: ["Big Hit Music"], catnos: [""], identifiers: [])
+    }
+
+    /// The cover said GOLDEN by Jung Kook; Discogs' keyword search offered BTS - Proof.
+    func testKeywordHitThatDoesNotFitIsDropped() async throws {
+        let search = StubSearch(["q=Jung Kook Golden": [golden(1, "BTS - Proof")]])
+        let id = Identifier(discogs: search, reader: nil)
+        let step = try await id.addDetails(ItemFacts(artist: "Jung Kook", title: "Golden"))
+        guard case .needDetails = step else { return XCTFail("a wrong album was offered: \(step)") }
+    }
+
+    func testKeywordHitThatFitsIsKept() async throws {
+        let search = StubSearch(["q=Jung Kook Golden": [golden(1, "BTS - Proof"), golden(2, "Jung Kook - Golden")]])
+        let id = Identifier(discogs: search, reader: nil)
+        let step = try await id.addDetails(ItemFacts(artist: "Jung Kook", title: "Golden"))
+        guard case .candidates(let ranked, _, _) = step else { return XCTFail("\(step)") }
+        XCTAssertEqual(ranked.map(\.id), [2])
+    }
+
+    func testArtistOnlySearchKeepsThatArtist() {
+        var e = Evidence(); e.artist = "Sammi"
+        XCTAssertTrue(Identifier.fits(golden(1, "Sammi Cheng - Ten Thousand Love"), e))
+        XCTAssertFalse(Identifier.fits(golden(2, "Faye Wong - Sky"), e))
     }
 }

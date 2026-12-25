@@ -406,7 +406,19 @@ final class ShelfSession: Identifiable, Hashable {
                 .replacingOccurrences(of: #" for you$"#, with: "", options: .regularExpression)
         }
         if showsSingleItem, let v = verdict { return DisplayName.clean(v.title) }
-        return "\(spines.count) found · \(alreadyHaveAlbums.count) you have · \(worthALook.count) pick\(worthALook.count == 1 ? "" : "s")"
+        return "\(shownCount) found · \(alreadyHaveAlbums.count) you have · \(worthALook.count) pick\(worthALook.count == 1 ? "" : "s")"
+    }
+
+    /// Rows on the results screen. Reads that were dropped as stray text (tracklists, scraps)
+    /// aren't counted: "10 found" over three rows looked broken.
+    /// Most of what was read couldn't be named: worth suggesting Read again.
+    var readPoorly: Bool {
+        phase == .done && !waitingForSignal && !showsSingleItem
+            && others.count >= 2 && others.count * 2 >= shownCount
+    }
+
+    var shownCount: Int {
+        wanted.count + worthALook.count + artistHints.count + alreadyHaveAlbums.count + others.count
     }
 
     // Derived lists for the UI.
@@ -689,6 +701,11 @@ struct ShelfCheckView: View {
                 } else if !session.showsSingleItem {
                     statusView
                 }
+                if session.readPoorly {
+                    // A garbled first read ("Supertra Supertrae") usually comes back right the second time.
+                    Text("Some of this photo didn't read well. Read again often fixes it.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 HStack {
                     if let note = session.readNote {
                         Text(note).font(.caption2).foregroundStyle(.tertiary)
@@ -885,7 +902,7 @@ struct ShelfCheckView: View {
             ReadingStatus(photos: session.photos.count)
         case let .lookingUp(done, total):
             ProgressView(value: Double(done), total: Double(max(total, 1))) {
-                Text("\(readCount) found · \(have) you have · looking up the rest (\(done) of \(total))")
+                Text("\(readCount) read · \(have) you have · looking up the rest (\(done) of \(total))")
                     .font(.subheadline)
             }
         case .done:

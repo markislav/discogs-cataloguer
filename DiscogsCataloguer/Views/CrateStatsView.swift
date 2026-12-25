@@ -10,6 +10,10 @@ struct CrateStatsView: View {
     @State private var openRelease: ReleaseRef?
     @State private var value: CollectionValue?
     @State private var shareImage: Image?
+    /// Whether her Discogs collection and wantlist are public (nil until checked or offline).
+    @State private var shelfPublic: Bool?
+    @State private var wantsPublic: Bool?
+    @State private var privateNote = false
     @State private var drill: Drill?
     @State private var showFlow = false
 
@@ -270,13 +274,18 @@ struct CrateStatsView: View {
                 }
             }
             if let shelf = WebCrate.shelf(settings.username) {
-                ShareLink(item: shelf, subject: Text("My record collection"),
-                          message: Text("Have a dig through my records")) {
-                    Label("Share my shelf", systemImage: "square.stack.3d.up")
+                if shelfPublic == false {
+                    // A link to an empty page is worse than no link: say why, and how to fix it.
+                    Button { privateNote = true } label: { Label("Share my shelf", systemImage: "square.stack.3d.up") }
+                } else {
+                    ShareLink(item: shelf, subject: Text("My record collection"),
+                              message: Text("Have a dig through my records")) {
+                        Label("Share my shelf", systemImage: "square.stack.3d.up")
+                    }
                 }
             }
             if !wants.isEmpty {
-                ShareLink(item: WebCrate.giftList(wants, username: settings.username),
+                ShareLink(item: WebCrate.giftList(wants, username: settings.username, linkToCovers: wantsPublic != false),
                           subject: Text("Records I'm after")) {
                     Label("Share my wantlist for gifts", systemImage: "gift")
                 }
@@ -288,6 +297,16 @@ struct CrateStatsView: View {
             Image(systemName: "square.and.arrow.up")
         }
         .accessibilityLabel("Share")
+        .task(id: settings.username) {
+            guard !settings.username.isEmpty else { return }
+            shelfPublic = await WebCrate.isPublic(settings.username, wantlist: false)
+            wantsPublic = await WebCrate.isPublic(settings.username, wantlist: true)
+        }
+        .alert("Your collection is private", isPresented: $privateNote) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Friends would see an empty page. To share it, go to discogs.com → Settings → Privacy and make your collection public. The crate card shares without it.")
+        }
     }
 
     @MainActor private func renderShareCard() {
@@ -517,17 +536,42 @@ enum WebCrate {
 
     /// A plain-text gift list: the exact pressing of each want (format, colour, label and number),
     /// so nobody buys the wrong one. Ends with the link to the list with covers.
-    static func giftList(_ wants: [DiscogsItem], username: String) -> String {
+    static func giftList(_ wants: [DiscogsItem], username: String, linkToCovers: Bool = true) -> String {
         let lines = wants.sorted { ($0.displayArtist.lowercased(), $0.title) < ($1.displayArtist.lowercased(), $1.title) }
             .map { w -> String in
-                let pressing = [w.formats.filter { !["Album", "LP", "Stereo"].contains($0) }.joined(separator: ", "),
+                let pressing = [pressingWords(w.formats),
                                 w.year.map(String.init),
                                 [w.labels.first.map(DisplayName.clean), w.catnos.first].compactMap { $0 }.joined(separator: " ")]
                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                 return "• \(w.displayArtist) – \(DisplayName.clean(w.title))\n  \(pressing)"
             }
         var text = "Records I'm after (the exact pressing matters, it's on the second line):\n\n" + lines.joined(separator: "\n")
-        if let shelf = shelf(username) { text += "\n\nWith covers: \(shelf.absoluteString)/gifts" }
+        if linkToCovers, let shelf = shelf(username) { text += "\n\nWith covers: \(shelf.absoluteString)/gifts" }
         return text
+    }
+
+    /// Just what tells pressings apart: "Vinyl, 7\", Red Translucent". The rest of Discogs' format
+    /// words (Reissue, Remastered, Heavyweight, Gatefold…) made the gift list hard to read.
+    static func pressingWords(_ formats: [String]) -> String {
+        let medium = CrateStats.format(of: formats)
+        var words = [medium == "Other" ? (formats.first ?? "") : medium]
+        if let size = formats.first(where: { ["7\"", "10\"", "12\""].contains($0) }) { words.append(size) }
+        if formats.contains("Box Set") { words.append("Box Set") }
+        if medium == "Vinyl", VinylColour.isColoured(formats), let colour = VinylColour.name(of: formats) { words.append(colour) }
+        return words.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// Whether anyone (no token) can see her collection or wantlist on Discogs: the shared web
+    /// pages are empty otherwise. nil when Discogs couldn't be reached.
+    static func isPublic(_ username: String, wantlist: Bool) async -> Bool? {
+        guard let u = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://api.discogs.com/users/\(u)/" + (wantlist ? "wants" : "collection/folders/0/releases") + "?per_page=1")
+        else { return nil }
+        var req = URLRequest(url: url)
+        req.setValue("ChristinesCrate/1.0", forHTTPHeaderField: "User-Agent")
+        guard let (_, response) = try? await URLSession.shared.data(for: req),
+              let code = (response as? HTTPURLResponse)?.statusCode else { return nil }
+        if code == 200 { return true }
+        return [401, 403, 404].contains(code) ? false : nil
     }
 }

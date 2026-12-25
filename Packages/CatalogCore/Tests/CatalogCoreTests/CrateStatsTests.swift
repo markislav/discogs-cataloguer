@@ -44,6 +44,16 @@ final class CrateStatsTests: XCTestCase {
         XCTAssertEqual(CrateStats.items(items, matching: .label("Mushroom")).count, 3)
     }
 
+    func testColouredVinylIsVinylOnly() {
+        let items = [
+            item(1, "Paramore", year: 2017, formats: ["Vinyl", "LP", "Album", "Red Translucent"]),
+            item(2, "Oasis", year: 1996, formats: ["CD", "Single", "Box Set", "Limited Edition", "Gold"]),
+            item(3, "Bluey", year: 2023, formats: ["Cassette", "Album", "Pink"]),
+            item(4, "U2", year: 1987, formats: ["Vinyl", "LP", "Album"]),
+        ]
+        XCTAssertEqual(CrateStats(items).colouredCount, 1)
+    }
+
     func testCoverFansAreReadyWithTheStats() {
         let items = (1...6).map { i in
             DiscogsItem(kind: .collection, releaseId: i, masterId: nil, artist: i <= 4 ? "Eurythmics" : "Bangles", title: "T\(i)",

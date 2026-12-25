@@ -59,7 +59,9 @@ struct StereoView: View {
         let owned = items.filter { $0.kind == .collection && !($0.thumb ?? "").isEmpty }
         let vinyl = owned.filter { CrateStats.format(of: $0.formats) == "Vinyl" }
         let discs = owned.filter { CrateStats.format(of: $0.formats) == "CD" }
-        let pick = (vinyl.isEmpty ? owned : vinyl).randomElement()
+        // First draw: the record that's really on the turntable, when one is. Taps shuffle as before.
+        let playing = animated ? nil : PlayLogStore.shared.nowPlaying.flatMap { np in items.first { $0.releaseId == np.releaseId } }
+        let pick = playing ?? (vinyl.isEmpty ? owned : vinyl).randomElement()
         // The CD for the wall shelf, then another LP to face out of a crate.
         let cdPicks = [(discs.isEmpty ? owned : discs).randomElement(),
                        (vinyl.isEmpty ? owned : vinyl).filter { $0.id != pick?.id }.randomElement()].compactMap { $0 }
