@@ -477,11 +477,18 @@ private struct FlowBack: View {
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(0.08)))
         .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
     }
+    /// "Island Records · IS 422", or just the label.
+    private func labelLine(_ i: DiscogsItem) -> String? {
+        guard let label = i.labels.first else { return nil }
+        if let catno = i.catnos.first { return "\(label) · \(catno)" }
+        return label
+    }
+
     private var facts: [String] {
         let i = record.item
         return [
             i.year.map { "Released \($0)" },
-            zip(i.labels, i.catnos).first.map { "\($0) · \($1)" } ?? i.labels.first,
+            labelLine(i),
             record.colourName.map { "Colour: \($0)" },
             record.copies > 1 ? "You have \(record.copies) copies" : "In your collection",
         ].compactMap { $0 }
