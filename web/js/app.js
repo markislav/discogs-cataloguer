@@ -369,7 +369,7 @@ if (location.hash.startsWith('#t=')) {
   if (token && token !== state.token) { state.library = null; sync(token); }
 }
 
-if (!location.hash.startsWith('#/u/')) route();
+route();
 if (state.token && state.library) {
   if (isStale(state.library)) sync(state.token, true);
   loadValue();

@@ -14,6 +14,7 @@ What it does today:
 - **Check** (tab 1, "Do I have it?"): photograph a shelf, stack, crate, haul or listing screenshot, one photo or many. It shows **On your wantlist**, then **Picks for you** (taste-led), then **You have these**, then **Also in the photos**. It also handles single items, barcode scanning and offline collection search.
 - **Add** (tab 2): identify the exact pressing from photos (front, back, barcode, label, runout), asking a question when pressings still tie. Also **Add a haul**: one flat-lay photo, review, owned items unticked, add the lot.
 - **My crate** (tab 3): collection stats. A hidden "record corner" illustration appears when she pulls past the bottom and holds.
+- **Listening** (top of My crate, inspired by the owner's review of analogapp.co's journal, our own take): what's on the turntable, Pick me a record, listen by microphone, and a listening log. See section 8b.
 - **Settings** (tab 4): Discogs token, Gemini key, Apple Intelligence, Claude key (optional), default folder.
 
 ### The vision (owner: "Ensure we're staying true to the entire vision")
@@ -51,7 +52,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **93 tests, all passing.** Keep it that way.
+  At the time of writing: **103 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -250,10 +251,24 @@ A browser version of **My crate**, so it works on any device without Xcode. Star
 - **Safari ignores `backface-visibility`** on Cover Flow's 3D cards (the turned card showed the cover mirrored), so turning over goes edge-on, swaps faces in JS, then comes back flat. Don't reintroduce a 180° flip.
 - **Focus is the iPhone app; the web catches up later in one big update** (owner's decision: "for now just focus on the iOS app… down the track, we can do a big update to the web"). Don't mirror changes to `web/` as you go. Instead, list each crate change that the web will need in the catch-up list below, so the big update has a checklist.
 - **For the big update:** first put the crate rules' test examples (stats, colours, name cleaning, formats) in one shared fixture file read by both the Swift tests and Node tests in `pages.yml`, so the two can't drift silently. Then work through the catch-up list.
-- **Web catch-up list** (crate changes made on iOS since `8920664`): none yet.
+- **Shared shelves (built on purpose, not a catch-up):** `#/u/<username>` shows anyone's **public** Discogs collection with search and Cover Flow, `#/u/<username>/gifts` their wantlist with the exact pressing on each row. No token: Discogs allows 25 unauthenticated requests a minute, so these space requests 2.5 s apart. A private collection gets a plain "isn't public" message. `#t=<token>` (from the app's "Open in the web crate") stores her token and downloads her crate; the fragment never reaches a server and is removed from the address bar at once. **Never put the token in a link meant for other people.**
+- **Web catch-up list** (crate changes made on iOS since `8920664`):
+  - My crate speed fix (`3efe721`): the web already builds lists on tap; nothing to do unless it slows down.
+  - Listening (section 8b) is iOS only for now: now playing, picks, log, stylus hours.
 - **Deploy:** `.github/workflows/pages.yml` publishes `web/` to GitHub Pages on pushes that touch `web/`. `build.yml` ignores `web/**`, so web-only changes don't use the Mac runner. Pages must be switched on once in the repo settings (Settings → Pages → Source: GitHub Actions); the session proxy can't do it. URL: `https://markislav.github.io/discogs-cataloguer/`.
 - **Testing here:** serve `web/` with `python3 -m http.server`, then drive it with Playwright, routing `api.discogs.com` and `i.discogs.com` to made-up data.
 - **Not built yet:** the record corner, Check and Add (photos, Gemini, matching).
+
+## 8b. Listening
+
+The owner asked for this after a review of analogapp.co ("1, 2+3 (so 7, if we can base off mic input?), 4 … and 5"). **Our own version, not a copy:** no Analog branding, look or wording.
+- **Core** (`Listening.swift`, tested in `ListeningTests.swift`): `Tracklist` (positions to sides: "A1" side A, "2-3" Disc 2; headings skipped, index tracks opened; "4:02" to seconds), `Side` (length only when every track has one, so a countdown is never wrong; `track(at:)`), `PlayLog.adding` (sides of the same record within 30 minutes are one spin; a side counts 40 minutes at most), `ListeningStats` (minutes this month and year, spins, most played, never played since the log began, stylus minutes for vinyl only, last 30 days), `PlayPicker` (below), `HeardMatch` (song to her record).
+- **Pick me a record** never offers the record or artist that just played, or anything played today. Scores: records she has played after this one before, shared style, label, decade, the time of day she plays it, how long it has waited, favourites, records never played. The best 12 then go to a weighted draw, so chance still gets a say. Leans: A mix, Favourites, Been waiting, New to you. The reason line is addressed to her ("Not played since March"). Price plays no part.
+- **Listen** (`SongListener`): Apple's ShazamKit (`SHManagedSession`) names the song; `HeardMatch.candidates` finds her records by that artist (loose names, never "Various"), their tracklists are fetched and `locate` finds the song, so it starts on the right side, already the right distance in. If two of her records have the song, it asks which. **Unverified on a phone:** ShazamKit may need the App ID's ShazamKit service, which free signing may not allow; the error says so, and "Playing it now" on any record still works. The microphone permission text is in the pbxproj and `project.yml`.
+- **`PlayLogStore`** keeps `plays.json` on the phone (plays, now playing, fetched tracklists, lean, stylus cleaned date). Flip logs the side and starts the next; Finished logs and stops; a local notification says "Time to flip" when the side should end. Under 30 seconds is a mis-tap and isn't logged.
+- **Screens** (`ListeningView.swift`): `ListeningSection` at the top of My crate (now playing with a countdown, or "Put a record on"), the Listening sheet (cover, side picker, the side's tracks with the playing one highlighted, Flip and Finished; Listen; Pick me a record with leans, Put it on, Another, shake for another; the log and stylus hours), "Playing it now" in her own records' details.
+- **Share menu** on My crate: the crate card, "Share my shelf" and "Share my wantlist for gifts" (the text names each exact pressing and links to the web wantlist), "Open in the web crate" (`WebCrate` in `CrateStatsView.swift`).
+- **Not built yet:** the Lock Screen and Dynamic Island countdown (a Live Activity needs a widget extension target); a monthly listening card to share; Siri and the Action Button.
 
 ## 9. The journey log
 
@@ -273,4 +288,14 @@ Update "By the numbers" (commits, tests, finds). Keep personal details out, beca
 5. **Countries in My crate** via a slow background fill (section 5). Offered, never requested.
 6. ~~Sharper NOW PLAYING cover~~ Done: full-size covers (see Cover sizes).
 7. **TestFlight / installing without Xcode:** needs the paid Apple Developer Program and an App Store Connect API key in CI. Not set up.
-8. Ideas raised and declined or deferred: GitHub Copilot (overlaps with this workflow; skipped); a GitHub release (no installable file without signing).
+8. **Cover Flow glitch when swiping left** (owner: "nothing major so don't get hung up on it"). Seen in a recording on 26 Dec 2026; not looked into yet.
+9. **Whole-app "vibe code" audit.** The plan, in order, with what's installed or in the plugin catalogue:
+   - `simplify`, then `code-review` (high) over the whole app: dead code, duplicate helpers, oversized views, body-time work like the My crate freeze.
+   - `security-review` plus the catalogue's **OWASP Security Audit** or **finecomb**: keys in the Keychain, token handling (web localStorage and the `#t=` handoff), Gemini and Claude keys never logged, the public repo.
+   - Catalogue **SwiftUI App Design** (`swiftui-review`) or **Mobile App Design (iOS)** (`ios-review`): native patterns, Dynamic Type, dark mode, small and large iPhones.
+   - `design:accessibility-review`: VoiceOver labels, contrast (the small grey text), touch targets, Reduce Motion.
+   - `design:design-critique` and `design:ux-copy` over the owner's walkthrough recordings (item 1), aiming to remove rather than add.
+   - `design:design-system`: Theme use, hard-coded colours and sizes.
+   - Edge cases: unit tests with messy Discogs data (missing years, blank titles, 0-length tracks, huge collections), plus `run` with Playwright for the web crate.
+   - The catalogue's **iOS Playbook** keeps each fix small and verified; **swift-lsp** would help if a Mac is ever attached.
+10. Ideas raised and declined or deferred: GitHub Copilot (overlaps with this workflow; skipped); a GitHub release (no installable file without signing).
