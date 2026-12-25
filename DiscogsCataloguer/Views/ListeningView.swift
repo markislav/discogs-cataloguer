@@ -182,7 +182,7 @@ struct ListeningView: View {
                             ProgressView(value: Double(min(elapsed, total)), total: Double(total)).tint(Theme.accent)
                                 .padding(.vertical, 8)
                         } else {
-                            Text("Discogs doesn't list every track length, so there's no countdown for this side.")
+                            Text("No countdown: Discogs is missing some track lengths.")
                                 .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
                         }
                         ForEach(Array(side.tracks.enumerated()), id: \.offset) { i, track in
@@ -216,6 +216,12 @@ struct ListeningView: View {
             .controlSize(.large)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
+
+            // Changed her mind, or started the wrong record: finish this one and find the other.
+            Button("Something else is on") { playLog.stop(); searching = true }
+                .font(.subheadline)
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
         }
         .tint(Theme.accent)
     }
@@ -393,6 +399,11 @@ struct ListeningView: View {
         }
     }
 
+    /// Days since Crate started counting.
+    private var logDays: Int {
+        Calendar.current.dateComponents([.day], from: playLog.logStarted, to: .now).day ?? 0
+    }
+
     @ViewBuilder private func logDetails(_ s: ListeningStats) -> some View {
         Section("Your listening") {
             HStack(spacing: 0) {
@@ -401,7 +412,8 @@ struct ListeningView: View {
                 number("\(s.spinsThisMonth)", s.spinsThisMonth == 1 ? "spin this month" : "spins this month")
             }
             .padding(.vertical, 4)
-            if s.lastThirtyDays.contains(where: { $0 > 0 }) {
+            // One bar on day one looks broken: the chart waits for a few days of listening.
+            if s.lastThirtyDays.filter({ $0 > 0 }).count >= 3 {
                 Chart(Array(s.lastThirtyDays.enumerated()), id: \.offset) { day, minutes in
                     BarMark(x: .value("Day", day), y: .value("Minutes", minutes))
                         .foregroundStyle(Theme.accent.gradient)
@@ -424,7 +436,8 @@ struct ListeningView: View {
             }
         }
 
-        if !s.neverPlayed.isEmpty, !playLog.plays.isEmpty {
+        // "Still waiting · 1,188" on day one is just her whole shelf: wait two weeks.
+        if !s.neverPlayed.isEmpty, logDays >= 14 {
             Section {
                 ForEach(s.neverPlayed.prefix(5), id: \.releaseId) { item in
                     Button { openRelease = ReleaseRef(releaseId: item.releaseId) } label: {

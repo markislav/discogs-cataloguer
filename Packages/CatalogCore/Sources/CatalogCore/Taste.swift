@@ -32,6 +32,16 @@ public struct TasteProfile: Sendable {
         "Sony Music", "Universal", "Parlophone", "Elektra", "Reprise Records", "A&M Records", "Interscope Records",
         "Arista", "MCA Records", "Decca", "Philips", "CBS", "Not On Label", "Sony BMG Music Entertainment",
         "Universal Music", "Warner Music", "Def Jam Recordings", "Chrysalis"].map(Norm.key))
+    /// Names a major's regional arms start with: "Warner Music Australia", "Sony Music Entertainment
+    /// Australia", "EMI Music Australia" said nothing about taste in a pick reason.
+    static let majorRoots: [String] = ["warner", "sony", "universal", "emi", "bmg", "columbia", "atlantic", "virgin",
+        "capitol", "polydor", "interscope", "geffen", "rca", "parlophone", "elektra", "reprise", "arista", "island",
+        "mercury", "decca", "defjam", "epic", "cbs", "mca", "notonlabel"]
+    static func isMajor(_ label: String) -> Bool {
+        let key = Norm.key(label)
+        let lower = key.lowercased()
+        return majorLabels.contains(key) || majorRoots.contains { lower.hasPrefix($0) }
+    }
 
     public init(_ items: [DiscogsItem]) {
         let owned = items.filter { $0.kind == .collection }
@@ -62,7 +72,7 @@ public struct TasteProfile: Sendable {
         for item in owned {
             for label in Set(item.labels) {
                 let key = Norm.key(label)
-                guard key.count >= 3, !Self.majorLabels.contains(key) else { continue }
+                guard key.count >= 3, !Self.isMajor(label) else { continue }
                 labels[key] = Count(name: label, count: (labels[key]?.count ?? 0) + 1)
             }
         }

@@ -105,6 +105,28 @@ public struct Candidate: Identifiable, Sendable, Equatable, Codable {
     }
     public var webURL: URL { URL(string: "https://www.discogs.com/release/\(id)")! }
 
+    /// What sets each option apart from the others, for a list of pressings that otherwise look
+    /// the same (K-pop versions share a title and catalogue number: "Jaehyun Ver.", "Photobook").
+    /// Keyed by id; empty text when nothing on Discogs tells it apart.
+    /// `basics: false` leaves out country, year, label and number, which each row already shows.
+    public static func differences(_ options: [Candidate], basics: Bool = true) -> [Int: String] {
+        func parts(_ c: Candidate) -> [String] {
+            var seen = Set<String>()
+            let title = c.title.components(separatedBy: " - ").dropFirst().joined(separator: " - ")
+            let shown = basics ? [c.country, c.year] + c.labels.prefix(1) + c.catnos.prefix(1) : []
+            return ([title] + shown + c.formats)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+        }
+        let all = options.map(parts)
+        let common = all.dropFirst().reduce(Set(all.first?.map { $0.lowercased() } ?? [])) { $0.intersection($1.map { $0.lowercased() }) }
+        var out: [Int: String] = [:]
+        for (c, p) in zip(options, all) {
+            out[c.id] = options.count < 2 ? "" : p.filter { !common.contains($0.lowercased()) }.joined(separator: " · ")
+        }
+        return out
+    }
+
     public init(id: Int, title: String, country: String, year: String, formats: [String], labels: [String],
                 catnos: [String], identifiers: [String], thumbURL: URL? = nil) {
         self.id = id; self.title = title; self.country = country; self.year = year; self.formats = formats

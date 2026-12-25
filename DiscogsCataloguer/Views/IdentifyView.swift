@@ -116,9 +116,10 @@ struct CandidatesView: View {
     }
 
     private func list(_ items: [Candidate]) -> some View {
-        VStack(spacing: 8) {
+        let diff = items.count > 1 ? Candidate.differences(items, basics: false) : [:]
+        return VStack(spacing: 8) {
             ForEach(items) { c in
-                CandidateRow(candidate: c, prominent: false) { Task { await model.select(c) } }
+                CandidateRow(candidate: c, prominent: false, difference: diff[c.id]) { Task { await model.select(c) } }
             }
         }
     }
@@ -127,6 +128,8 @@ struct CandidatesView: View {
 struct CandidateRow: View {
     let candidate: Candidate
     let prominent: Bool
+    /// What sets this one apart from the others in the list ("Moody Ver."), shown first.
+    var difference: String? = nil
     var onTap: () -> Void
 
     var body: some View {
@@ -136,6 +139,9 @@ struct CandidateRow: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(candidate.displayTitle).font(prominent ? .headline : .subheadline).lineLimit(2)
+                    if let difference, !difference.isEmpty {
+                        Text(difference).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent).lineLimit(2)
+                    }
                     Text([candidate.labels.first, candidate.catnos.first].compactMap { $0 }.joined(separator: " – "))
                         .font(.caption)
                     Text([candidate.country, candidate.year].filter { !$0.isEmpty }.joined(separator: " · "))

@@ -278,7 +278,7 @@ public enum PlayPicker {
                 if let n = followOns[id] { parts.append((min(Double(n), 3) * 3, "You've played it after \(last.title) before")) }
                 let style = (item.styles.isEmpty ? item.genres : item.styles).first { (last.styles.isEmpty ? last.genres : last.styles).contains($0) }
                 if let style { parts.append((2, "\(style), like \(last.title)")) }
-                if let label = item.labels.first, label == last.labels.first, !label.lowercased().contains("not on label") {
+                if let label = item.labels.first, label == last.labels.first, !TasteProfile.isMajor(label) {
                     parts.append((1.5, "Same label as \(last.title): \(DisplayName.clean(label))"))
                 }
                 if let y = item.year, let ly = last.year, y / 10 == ly / 10 { parts.append((1, "Also from the \(y / 10 * 10)s")) }

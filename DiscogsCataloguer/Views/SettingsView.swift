@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryStore.self) private var store
     @State private var changingToken = false
+    @State private var changingGeminiKey = false
     @State private var folders: [DiscogsFolder] = []
     @State private var status: String?
     @State private var verifying = false
@@ -83,17 +84,21 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    SecureField("Gemini API key", text: $settings.geminiKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if settings.geminiReady {
+                    // With a key in, the hidden field read as an empty row: show it's on, like Discogs.
+                    if settings.geminiReady && !changingGeminiKey {
                         Label("Gemini is on", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.owned)
+                        Button("Change key") { changingGeminiKey = true }
+                    } else {
+                        SecureField("Gemini API key", text: $settings.geminiKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit { changingGeminiKey = false }
+                        Link("Get a free Gemini key", destination: URL(string: "https://aistudio.google.com/apikey")!)
                     }
-                    Link("Get a free Gemini key", destination: URL(string: "https://aistudio.google.com/apikey")!)
                 } header: {
                     Text("Gemini (free, recommended)")
                 } footer: {
-                    Text("With a key, Gemini looks at every photo first: shelves, hauls and single items. It reads spines and covers far better than the phone alone, including Chinese, Japanese and Korean. With no signal, or once its daily limit is used up, the phone's own reading and Apple Intelligence take over. Make a key at Google AI Studio and don't add billing, so it can never charge. Google may use what's sent to improve its products. The key stays in this phone's Keychain.")
+                    Text("Gemini reads every photo first, far better than the phone alone (Chinese, Japanese and Korean too). With no signal or once its daily limit is used, the phone takes over. Make the key at Google AI Studio without billing so it can never charge. Google may use what's sent to improve its products. The key stays in this phone's Keychain.")
                 }
 
                 Section {

@@ -125,3 +125,14 @@ final class TastePickerTests: XCTestCase {
         XCTAssertTrue(content[0]["text"]?.string?.contains("3: LAMB FEAR OF FOURS") == true)
     }
 }
+
+final class MajorLabelTests: XCTestCase {
+    func testRegionalArmsOfMajorsAreMajors() {
+        XCTAssertTrue(TasteProfile.isMajor("Warner Music Australia"))
+        XCTAssertTrue(TasteProfile.isMajor("Sony Music Entertainment Australia Pty Ltd"))
+        XCTAssertTrue(TasteProfile.isMajor("EMI Music Australia"))
+        XCTAssertFalse(TasteProfile.isMajor("Mushroom"))
+        XCTAssertFalse(TasteProfile.isMajor("Hopeless Records"))
+        XCTAssertFalse(TasteProfile.isMajor("Big Brother"))
+    }
+}

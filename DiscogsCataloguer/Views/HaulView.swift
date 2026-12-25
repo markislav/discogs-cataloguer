@@ -44,7 +44,10 @@ final class HaulSession: Identifiable, Hashable {
     nonisolated static func == (a: HaulSession, b: HaulSession) -> Bool { a === b }
     nonisolated func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
 
-    init(photo: CapturedPhoto) { self.photo = photo }
+    init(photo: CapturedPhoto) {
+        // A letterboxed screenshot showed the haul tiny, with Gemini's boxes in the black bars' frame.
+        self.photo = CapturedPhoto(label: photo.label, image: ImageTools.withoutBars(photo.image))
+    }
 
     var tickedCount: Int { rows.filter { $0.ticked && $0.canAdd }.count }
     var addedCount: Int { rows.filter(\.added).count }
@@ -391,7 +394,16 @@ private struct PressingPicker: View {
                     Text("Which one is your copy? Check the country, catalogue number and year printed on it.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if case .choose(let options) = row.status {
-                        ForEach(options) { c in CandidateRow(candidate: c, prominent: false) { onPick(c) } }
+                        let diff = Candidate.differences(options)
+                        let extras = Candidate.differences(options, basics: false)
+                        if options.count > 1, options.allSatisfy({ (diff[$0.id] ?? "").isEmpty }) {
+                            // Discogs lists them as separate releases but nothing tells them apart.
+                            Text("Discogs has no difference between these. Any of them is fine.")
+                                .font(.subheadline.weight(.semibold))
+                            Button("Use the first one") { if let first = options.first { onPick(first) } }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        ForEach(options) { c in CandidateRow(candidate: c, prominent: false, difference: extras[c.id]) { onPick(c) } }
                     }
                 }
                 .padding()

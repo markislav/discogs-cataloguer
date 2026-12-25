@@ -16,6 +16,27 @@ enum ImageTools {
         }
     }
 
+    /// The picture without black bars around it (a screenshot of a photo, a photo of a screen).
+    /// Returns the image unchanged when there are none.
+    static func withoutBars(_ image: UIImage) -> UIImage {
+        let upright = normalized(image, maxDimension: 4000)
+        guard let cg = upright.cgImage else { return image }
+        let w = 160, h = max(8, Int(160 * CGFloat(cg.height) / CGFloat(max(cg.width, 1))))
+        var luma = [UInt8](repeating: 0, count: w * h)
+        let drawn = luma.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.interpolationQuality = .low
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn, let r = LetterBox.content(luma: luma, width: w, height: h) else { return image }
+        // The grid's rows run top to bottom, like the image's pixels.
+        let sx = CGFloat(cg.width) / CGFloat(w), sy = CGFloat(cg.height) / CGFloat(h)
+        let rect = CGRect(x: CGFloat(r.x) * sx, y: CGFloat(r.y) * sy, width: CGFloat(r.width) * sx, height: CGFloat(r.height) * sy).integral
+        return cg.cropping(to: rect).map { UIImage(cgImage: $0) } ?? image
+    }
+
     static func barcodes(in cg: CGImage) -> [String] {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.ean13, .ean8, .upce, .code128, .code39, .itf14]

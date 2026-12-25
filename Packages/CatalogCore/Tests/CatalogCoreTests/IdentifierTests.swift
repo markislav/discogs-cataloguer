@@ -161,3 +161,37 @@ final class IdentifierTextSearchTests: XCTestCase {
         XCTAssertFalse(Identifier.fits(golden(2, "Faye Wong - Sky"), e))
     }
 }
+
+final class PressingDifferenceTests: XCTestCase {
+    private func ver(_ id: Int, _ extra: [String], country: String = "South Korea") -> Candidate {
+        Candidate(id: id, title: "BOYNEXTDOOR - Why..", country: country, year: "2023", formats: ["CD", "EP"] + extra,
+                  labels: ["KOZ Entertainment"], catnos: ["KOZ0294"], identifiers: [])
+    }
+
+    func testVersionsShowWhatSetsThemApart() {
+        let d = Candidate.differences([ver(1, ["Moody Ver."]), ver(2, ["Sticky Ver."]), ver(3, ["Weverse Albums Ver."])])
+        XCTAssertEqual(d[1], "Moody Ver.")
+        XCTAssertEqual(d[3], "Weverse Albums Ver.")
+    }
+
+    func testCountryCountsAsADifference() {
+        let d = Candidate.differences([ver(1, []), ver(2, [], country: "Japan")])
+        XCTAssertEqual(d[2], "Japan")
+    }
+
+    func testTrueTwinsHaveNothingToShow() {
+        let d = Candidate.differences([ver(1, []), ver(2, [])])
+        XCTAssertEqual(d[1], "")
+        XCTAssertEqual(d[2], "")
+    }
+}
+
+final class PressingExtrasTests: XCTestCase {
+    func testRowsLeaveOutWhatTheyAlreadyShow() {
+        let a = Candidate(id: 1, title: "U2 - War", country: "UK", year: "1983", formats: ["Vinyl", "LP"], labels: ["Island"], catnos: ["ILPS 9733"], identifiers: [])
+        let b = Candidate(id: 2, title: "U2 - War", country: "US", year: "1983", formats: ["Vinyl", "LP", "Club Edition"], labels: ["Island"], catnos: ["90067-1"], identifiers: [])
+        let d = Candidate.differences([a, b], basics: false)
+        XCTAssertEqual(d[1], "")
+        XCTAssertEqual(d[2], "Club Edition")
+    }
+}
