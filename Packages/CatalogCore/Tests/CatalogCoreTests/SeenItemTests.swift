@@ -303,3 +303,25 @@ final class ListingGridTests: XCTestCase {
         XCTAssertEqual(LibraryIndex([]).checkSeen(seen, photos: Array(repeating: 0, count: seen.count), ocr: []).count, 12)
     }
 }
+
+/// Christine's MFP "Honky Tonk Piano Time" (Australian, MFP 5762): no artist on the front,
+/// Gemini read it as Various. Discogs only has it as Roger Dene's album.
+final class HonkyTonkTests: XCTestCase {
+    private func hit(_ title: String) -> Candidate {
+        Candidate(id: 1, title: title, country: "US", year: "1955", formats: ["Vinyl", "LP"], labels: [], catnos: [], identifiers: [])
+    }
+    private let seen = SeenItem(artist: "Various", title: "Honky Tonk Piano Time")
+
+    func testShorterTitleByAnotherArtistIsNotIt() {
+        XCTAssertFalse(Recommender.plausible(hit("\"Knuckles\" O'Toole (Mr. \"Honky Tonk\" Himself) And Orchestra - Honky Tonk Piano"), seen: seen))
+    }
+
+    func testTheWholeTitleByOnePianistStillMatches() {
+        XCTAssertTrue(Recommender.plausible(hit("Roger Dene - Honky Tonk Piano Time"), seen: seen))
+    }
+
+    func testVariousIsLeftOutOfTheSearch() {
+        let q = Recommender.lookupQueries(seen: seen).compactMap { $0["q"] }
+        XCTAssertEqual(q.first, "Honky Tonk Piano Time")
+    }
+}

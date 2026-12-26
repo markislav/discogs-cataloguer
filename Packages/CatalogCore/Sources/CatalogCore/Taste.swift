@@ -344,8 +344,12 @@ public enum Recommender {
             // band's album that happens to share the name.
             // A long, specific title all on the cover ("Moog Plays The Beatles") is still that record.
             let specific = Set(resultTitle.filter { !Text.stopwords.contains($0) && !Text.generic.contains($0) && $0.count >= 3 })
+            // And the cover's own title words must all be in it: "Honky Tonk Piano Time" isn't
+            // Knuckles O'Toole's "Honky Tonk Piano".
+            let printedSpecific = title.filter { !Text.generic.contains($0) && $0.count >= 3 }
             artistOK = resultIsCompilation || Text.coverage(resultArtist, in: title) >= 0.5
-                || (specific.count >= 3 && specific.isSubset(of: Set(title)))
+                || (specific.count >= 3 && specific.isSubset(of: Set(title))
+                    && Set(printedSpecific).isSubset(of: Set(resultTitle)))
         } else {
             artistOK = Text.coverage(artist, in: all) >= need
                 || (!romanArtist.isEmpty && Text.coverage(romanArtist, in: all) >= need)
@@ -416,7 +420,10 @@ public enum Recommender {
         var out: [[String: String]] = []
         let catno = seen.catno.trimmingCharacters(in: .whitespaces)
         if Norm.key(catno).count >= 4, Norm.digits(catno).count >= 2 { out.append(["catno": catno]) }
-        let a = nameParts(seen.artist), t = nameParts(seen.title)
+        // "Various" isn't a word on the record: a budget LP read as Various turned out to be one
+        // pianist's album, which a search including "Various" never finds.
+        let placeholder = TasteProfile.placeholderArtists.contains(seen.artist.lowercased().trimmingCharacters(in: .whitespaces))
+        let a = nameParts(placeholder ? "" : seen.artist), t = nameParts(seen.title)
         let artist = [a.main.replacingOccurrences(of: #"\s*\((?:conductor|cond\.?)\)"#, with: "", options: [.regularExpression, .caseInsensitive])]
             + (a.roman.map { [$0] } ?? [])
         let title = [t.main] + (t.roman.map { [$0] } ?? [])

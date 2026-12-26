@@ -195,3 +195,26 @@ final class PressingExtrasTests: XCTestCase {
         XCTAssertEqual(d[2], "Club Edition")
     }
 }
+
+final class BareCatnoTests: XCTestCase {
+    /// "MFP STEREO 5762": the number alone found Indicate, Dis 'N' Dat, Cindy & Bert, 50 Cent…
+    func testBareNumberOnAnotherLabelIsNotOffered() async throws {
+        let wrong = Candidate(id: 5, title: "Indicate - Cojeme", country: "Germany", year: "1987", formats: ["Vinyl", "12\""],
+                              labels: ["ZYX Records"], catnos: ["5762"], identifiers: [])
+        let search = StubSearch(["catno=5762": [wrong]])
+        let id = Identifier(discogs: search, reader: nil)
+        let step = try await id.addDetails(ItemFacts(title: "Honky Tonk Piano Time", label: "Music For Pleasure", catalogNumbers: ["5762"]))
+        guard case .needDetails = step else { return XCTFail("an unrelated record was offered: \(step)") }
+        XCTAssertFalse(search.queries.contains(["catno": "5762"]), "the bare number shouldn't be searched on its own")
+    }
+
+    func testBareNumberOnTheSameLabelStillCounts() {
+        var e = Evidence(); e.catnos = ["5762"]; e.label = "Music For Pleasure"
+        let right = Candidate(id: 6, title: "Roger Dene - Honky Tonk Piano Time", country: "Australia", year: "", formats: ["Vinyl"],
+                              labels: ["Music For Pleasure"], catnos: ["MFP 5762"], identifiers: [])
+        let other = Candidate(id: 7, title: "Indicate - Cojeme", country: "Germany", year: "", formats: ["Vinyl"],
+                              labels: ["ZYX Records"], catnos: ["5762"], identifiers: [])
+        let ranked = Matcher.rank([right, other], evidence: e)
+        XCTAssertFalse(ranked.first { $0.id == 7 }!.reasons.contains("Catalogue number matches"))
+    }
+}

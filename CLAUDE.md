@@ -52,7 +52,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **118 tests, all passing.** Keep it that way.
+  At the time of writing: **123 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -138,6 +138,9 @@ Most of these came from real photos the owner tested. **Don't loosen a rule with
 - **Search in the format Gemini saw first.** A U2 CD was once added as the vinyl LP; the release screen now says "Showing the CD release" prominently.
 - **Artists:** a name of 1–2 words must match in full ("Billy Field" isn't Billy Joel). Longer names need two-thirds.
 - **No artist printed** (compilation-looking): the hit must be a compilation, or its artist must appear in the title, or its long specific title (3+ distinctive words) must be fully printed. "Swinging Stars" and "Top Of The Pops" became other bands' albums, while "Moog Plays The Beatles" by Marty Gold must still match.
+- **No artist printed, the other way too:** a hit allowed on a specific title must also contain every specific word of the cover's title. "Honky Tonk Piano Time" (an Australian MFP budget LP with no artist on the front) had come back as Knuckles O'Toole's "Honky Tonk Piano".
+- **"Various" is never searched for.** A cover Gemini calls Various may be one artist's album that just doesn't name them on the front (Discogs files Honky Tonk Piano Time under Roger Dene). Placeholder artists are left out of lookup queries.
+- **A bare catalogue number (digits only) only counts on the same label.** "MFP STEREO 5762" read as 5762 offered dozens of unrelated 5762s on ZYX, King and Parlophone in Add. Bare numbers aren't searched without the label, and label-less hits from them must fit the title.
 - **Reverse title check:** more than half of the hit's distinctive title words must be printed ("The Mersey Sound" isn't "Mersey Beat '62–'64").
   - **Bracketed subtitles are ignored:** "Actual Life (April 14 – December 17 2020)", "Gold (Greatest Hits)".
   - A printed title of 2+ words that **ends** the hit's title also passes ("Flower Boy" in "Scum Fuck Flower Boy").

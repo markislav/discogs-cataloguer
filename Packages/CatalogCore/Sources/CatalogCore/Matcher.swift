@@ -26,7 +26,10 @@ public enum Matcher {
 
             // Catalogue number: read/typed, or found in the phone's text recognition.
             let cKeys = c.catnos.map(Norm.key).filter { $0.count >= 3 }
-            if cKeys.contains(where: catnoKeys.contains) {
+            // A number with no letters only counts on the same label ("5762" is on ZYX, King, Parlophone…).
+            let sameLabel = e.label.map { l in c.labels.contains { Norm.key($0).contains(Norm.key(l)) || Norm.key(l).contains(Norm.key($0)) } } ?? false
+            let bareOnly = catnoKeys.allSatisfy { !$0.contains(where: \.isLetter) }
+            if cKeys.contains(where: catnoKeys.contains) && (!bareOnly || sameLabel) {
                 score += 30; why.append("Catalogue number matches")
             } else if cKeys.contains(where: { $0.count >= 4 && ocr.contains($0) }) {
                 score += 25; why.append("Catalogue number found in photo text")

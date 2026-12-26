@@ -156,6 +156,8 @@ public actor Identifier {
     }
 
     /// Most specific search first; stop at the first that returns anything.
+    static func hasLetters(_ catno: String) -> Bool { catno.contains(where: \.isLetter) }
+
     /// A text-search hit fits when the artist and title that were read (or typed) are in it.
     static func fits(_ c: Candidate, _ e: Evidence) -> Bool {
         let artist = e.artist ?? "", title = e.title ?? ""
@@ -178,7 +180,9 @@ public actor Identifier {
             var q = ["catno": c]
             if let l = e.label { q["label"] = l }
             queries.append(q)
-            if e.label != nil { queries.append(["catno": c]) }
+            // A bare number ("5762" off an MFP sleeve) matches dozens of unrelated records on
+            // other labels: only search it on its own when it has letters too.
+            if e.label != nil, Self.hasLetters(c) { queries.append(["catno": c]) }
         }
         if let t = e.title {
             var q = ["release_title": t]
@@ -207,7 +211,7 @@ public actor Identifier {
             found = try await discogs.searchCandidates(q)
             // Text searches are fuzzy: Discogs returns its best guess even when nothing fits.
             // "Jung Kook - Golden" came back as "BTS - Proof". Keep only hits the words back up.
-            if q["barcode"] == nil && q["catno"] == nil { found = found.filter { Self.fits($0, e) } }
+            if q["barcode"] == nil && (q["catno"] == nil || !Self.hasLetters(q["catno"]!)) { found = found.filter { Self.fits($0, e) } }
             if !found.isEmpty { break }
         }
 
