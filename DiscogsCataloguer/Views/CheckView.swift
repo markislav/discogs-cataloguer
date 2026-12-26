@@ -44,7 +44,7 @@ struct CheckView: View {
                     SearchField(text: $query, prompt: "Search your collection…")
 
                     if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        SearchResults(query: query) { openRelease = $0 }
+                        SearchResults(query: query, onOpen: { openRelease = $0 })
                     } else {
                         if !welcomeDismissed { welcomeCard }
 
@@ -411,6 +411,34 @@ final class ShelfSession: Identifiable, Hashable {
 
     /// Rows on the results screen. Reads that were dropped as stray text (tracklists, scraps)
     /// aren't counted: "10 found" over three rows looked broken.
+    /// She chose the right record for a row ("Not this one?"): swap it in and work out again
+    /// whether she has it and whether it's a pick.
+    func correct(_ id: Int, to release: Candidate, store: LibraryStore) {
+        guard let i = findings.firstIndex(where: { $0.id == id }) else { return }
+        findings[i] = Recommender.corrected(findings[i], to: release, index: store.index, profile: store.profile)
+        onSave?(self)
+    }
+
+    /// What to search for when a row is wrong: the artist that was read, else the whole read.
+    func correctionQuery(_ id: Int) -> String {
+        let seen = spines.first { $0.id == id }?.seen
+        if let artist = seen?.artist, !artist.isEmpty { return artist }
+        return SpineFix.clean(findings.first { $0.id == id }?.spineText ?? "")
+    }
+
+    /// Just this item, cut from its photo, so she can see what she's naming.
+    func crop(ofSpine id: Int) -> UIImage? {
+        guard let seen = spines.first(where: { $0.id == id })?.seen, let box = seen.box,
+              let photo = photos.first(where: { seenByPhoto[$0.id]?.contains(seen) == true }),
+              let cg = ImageTools.normalized(photo.image, maxDimension: 2400).cgImage else { return nil }
+        let w = Double(cg.width), h = Double(cg.height)
+        // Boxes are Vision's: 0–1, origin bottom left.
+        let rect = CGRect(x: box.x * w, y: (1 - box.y - box.height) * h, width: box.width * w, height: box.height * h)
+            .insetBy(dx: -box.width * w * 0.04, dy: -box.height * h * 0.04).integral
+            .intersection(CGRect(x: 0, y: 0, width: w, height: h))
+        return cg.cropping(to: rect).map { UIImage(cgImage: $0) }
+    }
+
     /// Most of what was read couldn't be named: worth suggesting Read again.
     var readPoorly: Bool {
         phase == .done && !waitingForSignal && !showsSingleItem
@@ -664,6 +692,7 @@ struct ShelfCheckView: View {
     @State private var showOthers = false
     @State private var expandedOwned = Set<Int>()
     @State private var fixing: SpineFix?
+    @State private var correcting: Correction?
     @State private var viewing: PhotoViewerRequest?
     private var prices: PriceBook { PriceBook.shared }
 
@@ -743,6 +772,12 @@ struct ShelfCheckView: View {
         // The home screen hides its bar for the banner; this screen needs one so the list scrolls
         // under a proper top edge rather than behind the floating back button.
         .toolbar(.visible, for: .navigationBar)
+        .sheet(item: $correcting) { c in
+            NotThisSheet(query: c.query, crop: c.crop, wrongTitle: c.wrongTitle) { release in
+                session.correct(c.findingId, to: release, store: store)
+                correcting = nil
+            }
+        }
         .sheet(item: $fixing) { fix in
             SpineFixSheet(fix: fix) { ref in
                 fixing = nil
@@ -822,7 +857,8 @@ struct ShelfCheckView: View {
                            fromArt: session.fromArt(f.id),
                            photo: session.location(ofSpine: f.id),
                            onPhoto: show,
-                           onTap: { if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } })
+                           onTap: { if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } },
+                           onWrong: { correct(f) })
             }
             // Taste matched on the artist, but Discogs couldn't say which album: tap to fix.
             ForEach(session.artistHints) { f in
@@ -867,12 +903,18 @@ struct ShelfCheckView: View {
                                onPhoto: show,
                                onTap: {
                                    if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } else { fixing = SpineFix(text: f.spineText) }
-                               })
+                               },
+                               onWrong: f.release == nil ? nil : { correct(f) })
                 }
             }
         } footer: {
             Text("Missed one? Add a closer photo.")
         }
+    }
+
+    private func correct(_ f: ShelfFinding) {
+        correcting = Correction(findingId: f.id, query: session.correctionQuery(f.id), crop: session.crop(ofSpine: f.id),
+                                wrongTitle: f.release?.displayTitle)
     }
 
     /// Why a row has no Discogs match yet. Gemini usually knows exactly what a record is; it's
@@ -1024,6 +1066,8 @@ private struct FindingRow: View {
     var photo: (photo: Int, box: Box?)? = nil
     var onPhoto: ((photo: Int, box: Box?)) -> Void = { _ in }
     var onTap: () -> Void
+    /// "Not this one?": choose what it really is.
+    var onWrong: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -1041,6 +1085,12 @@ private struct FindingRow: View {
                                 .labelStyle(.titleAndIcon)
                         }
                         ReadAs(read: read, title: title)
+                        if let onWrong {
+                            Button("Not this one?", action: onWrong)
+                                .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                                .buttonStyle(.borderless)
+                                .padding(.top, 2)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -1406,4 +1456,14 @@ private struct FromArtNote: View {
             .font(.caption.weight(.medium))
             .foregroundStyle(Theme.wanted)
     }
+}
+
+
+/// A row she's putting right: which one, what to search for, and the item cut from the photo.
+struct Correction: Identifiable {
+    let id = UUID()
+    let findingId: Int
+    let query: String
+    let crop: UIImage?
+    let wrongTitle: String?
 }

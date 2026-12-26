@@ -136,3 +136,25 @@ final class MajorLabelTests: XCTestCase {
         XCTAssertFalse(TasteProfile.isMajor("Big Brother"))
     }
 }
+
+final class CorrectedRowTests: XCTestCase {
+    /// A listing photo: the art was read as Bowie's Low, but it was Scary Monsters, which she owns.
+    func testChoosingTheRightRecordRechecksOwnership() {
+        let mine = owned(1, "David Bowie", "Scary Monsters (And Super Creeps)", genres: ["Rock"], master: 500)
+        let index = LibraryIndex([mine])
+        let profile = TasteProfile([mine])
+        var low = ShelfFinding(id: 7, spineText: "David Bowie Low")
+        low.release = Candidate(id: 90, title: "David Bowie - Low", country: "UK", year: "1977", formats: ["Vinyl"],
+                                labels: ["RCA"], catnos: [], identifiers: [])
+        low.score = 40; low.reasons = ["You have 7 releases by David Bowie"]
+        var scary = Candidate(id: 91, title: "David Bowie - Scary Monsters (And Super Creeps)", country: "UK", year: "1980",
+                              formats: ["Vinyl"], labels: ["RCA"], catnos: [], identifiers: [])
+        scary.masterId = 500
+        let fixed = Recommender.corrected(low, to: scary, index: index, profile: profile)
+        XCTAssertEqual(fixed.id, 7)
+        XCTAssertEqual(fixed.release?.id, 91)
+        XCTAssertEqual(fixed.pressingConfirmed, false)
+        guard case .ownAlbum = fixed.ownership else { return XCTFail("\(fixed.ownership)") }
+        XCTAssertFalse(fixed.isWorthALook)
+    }
+}

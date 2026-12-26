@@ -181,6 +181,19 @@ public enum Recommender {
     /// Scores a spine she doesn't own. `release` is the Discogs match, if one was looked up.
     /// `seenArtist`: the artist Gemini read off the cover ("" when none was printed), so a title
     /// like "Moog Plays The Beatles" isn't taken for a Beatles record.
+    /// She picked the right record for a row ("Not this one?"): the row becomes that release, with
+    /// its ownership and taste worked out again. Her choice pins the album, not the pressing.
+    public static func corrected(_ f: ShelfFinding, to release: Candidate, index: LibraryIndex, profile: TasteProfile) -> ShelfFinding {
+        var out = ShelfFinding(id: f.id, spineText: f.spineText, release: release)
+        out.lookedUp = true
+        out.ownership = index.ownership(of: [release])
+        out.pressingConfirmed = false
+        if out.ownership == .notOwned {
+            score(&out, profile: profile, seenArtist: release.title.components(separatedBy: " - ").first)
+        }
+        return out
+    }
+
     public static func score(_ f: inout ShelfFinding, profile: TasteProfile, seenArtist: String? = nil) {
         var score = 0.0
         var genrePoints = 0.0

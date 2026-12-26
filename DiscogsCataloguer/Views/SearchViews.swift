@@ -42,6 +42,43 @@ struct SpineFixSheet: View {
     }
 }
 
+/// "Not this one?" on a result row: the item from the photo, a search that starts from the
+/// artist that was read, and a tap on the right record puts it in the row.
+struct NotThisSheet: View {
+    let query: String
+    let crop: UIImage?
+    let wrongTitle: String?
+    var onChoose: (Candidate) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let crop {
+                        Image(uiImage: crop).resizable().scaledToFit().frame(maxHeight: 220)
+                            .frame(maxWidth: .infinity)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .accessibilityLabel("This item in your photo")
+                    }
+                    if let wrongTitle {
+                        Text("Not \(wrongTitle)? Tap the one it is.").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    SearchField(text: $text, prompt: "Artist and title")
+                    SearchResults(query: text, autoSearchDiscogs: true, onChoose: onChoose)
+                }
+                .padding()
+            }
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle("Which one is it?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .onAppear { if text.isEmpty { text = query } }
+        }
+    }
+}
+
 struct SearchField: View {
     @Binding var text: String
     var prompt: String
@@ -68,7 +105,9 @@ struct SearchField: View {
 struct SearchResults: View {
     let query: String
     var autoSearchDiscogs = false
-    var onOpen: (ReleaseRef) -> Void
+    /// Set when choosing a release for something (a wrong row), rather than opening it.
+    var onChoose: ((Candidate) -> Void)? = nil
+    var onOpen: (ReleaseRef) -> Void = { _ in }
 
     @Environment(AppSettings.self) private var settings
     @Environment(LibraryStore.self) private var store
@@ -81,7 +120,9 @@ struct SearchResults: View {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         let local = store.index.search(trimmed, limit: 25)
         VStack(alignment: .leading, spacing: 10) {
-            if !local.isEmpty {
+            if onChoose != nil {
+                EmptyView()
+            } else if !local.isEmpty {
                 Text("In your crate").font(.footnote.bold()).foregroundStyle(.secondary)
                 ForEach(local, id: \.id) { item in
                     Button { onOpen(ReleaseRef(releaseId: item.releaseId)) } label: {
@@ -103,7 +144,7 @@ struct SearchResults: View {
                     }
                     ForEach(remote) { c in
                         let ownership = store.index.ownership(of: [c])
-                        Button { onOpen(ReleaseRef(releaseId: c.id)) } label: {
+                        Button { if let onChoose { onChoose(c) } else { onOpen(ReleaseRef(releaseId: c.id)) } } label: {
                             ResultRow(title: c.displayTitle, thumb: c.thumbURL, badge: style(ownership), badgeText: label(ownership),
                                       detail: [c.formats.first, c.country, c.year, c.catnos.first].compactMap { $0 }
                                         .filter { !$0.isEmpty }.joined(separator: " · "))
@@ -134,7 +175,7 @@ struct SearchResults: View {
         error = nil
         defer { searching = false }
         do {
-            remote = try await settings.discogs().searchCandidates(["q": q, "per_page": "15"])
+            remote = try await settings.discogs().searchCandidates(["q": q, "per_page": onChoose == nil ? "15" : "40"])
             remoteQuery = q
         } catch {
             self.error = "Couldn't reach Discogs. Check your signal and try again."

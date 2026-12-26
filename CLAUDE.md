@@ -52,7 +52,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **117 tests, all passing.** Keep it that way.
+  At the time of writing: **118 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -238,6 +238,7 @@ design/      App icon SVGs (neon cassette face)
   - Ownership: "You have it", "You have it, another pressing", "You have it on CD, not vinyl" (formats lower case except CD and DVD).
   - Lookups: "Not found on Discogs. Tap to search.", "Not sure what this is. Tap to name it."
   - Release screen: "Showing the CD release". Buttons: "Bought it: add to collection", "Not today: add to wantlist".
+- **"Not this one?"** under picks and named "Also in the photos" rows: a sheet shows the item cut from her photo and searches Discogs from the artist that was read; tapping the right record replaces the row and works out again whether she has it (`Recommender.corrected`, `ShelfSession.correct`). Added after a listing's Scary Monsters was named Low from its art.
 - **Result rows:** at most 2 reasons per pick; a pressing line ("VINYL · 1987 · EPC 450290 1"); a price line with a tag icon; "Read as …" only when the read differs from the match; a **Photo N** tag ("Which one" for a single photo with two copies) that opens the photo with that item outlined in pink.
 
 ---
