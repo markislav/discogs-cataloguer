@@ -420,6 +420,9 @@ final class ShelfSession: Identifiable, Hashable {
     }
 
     /// What to search for when a row is wrong: the artist that was read, else the whole read.
+    /// The format Gemini saw for this item, as Discogs names it.
+    func seenFormat(_ id: Int) -> String? { spines.first { $0.id == id }?.seen?.discogsFormat }
+
     func correctionQuery(_ id: Int) -> String {
         let seen = spines.first { $0.id == id }?.seen
         if let artist = seen?.artist, !artist.isEmpty { return artist }
@@ -773,7 +776,7 @@ struct ShelfCheckView: View {
         // under a proper top edge rather than behind the floating back button.
         .toolbar(.visible, for: .navigationBar)
         .sheet(item: $correcting) { c in
-            NotThisSheet(query: c.query, crop: c.crop, wrongTitle: c.wrongTitle) { release in
+            NotThisSheet(query: c.query, crop: c.crop, wrongTitle: c.wrongTitle, format: c.format) { release in
                 session.correct(c.findingId, to: release, store: store)
                 correcting = nil
             }
@@ -867,7 +870,7 @@ struct ShelfCheckView: View {
                            lines: Array(f.reasons.prefix(1)),
                            photo: session.location(ofSpine: f.id),
                            onPhoto: show,
-                           onTap: { fixing = SpineFix(text: f.spineText) })
+                           onTap: { fixing = SpineFix(text: f.spineText, format: session.seenFormat(f.id)) })
             }
             claudeButton
         } header: {
@@ -902,7 +905,7 @@ struct ShelfCheckView: View {
                                photo: session.location(ofSpine: f.id),
                                onPhoto: show,
                                onTap: {
-                                   if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } else { fixing = SpineFix(text: f.spineText) }
+                                   if let id = f.release?.id { openRelease = ReleaseRef(releaseId: id) } else { fixing = SpineFix(text: f.spineText, format: session.seenFormat(f.id)) }
                                },
                                onWrong: f.release == nil ? nil : { correct(f) })
                 }
@@ -914,7 +917,7 @@ struct ShelfCheckView: View {
 
     private func correct(_ f: ShelfFinding) {
         correcting = Correction(findingId: f.id, query: session.correctionQuery(f.id), crop: session.crop(ofSpine: f.id),
-                                wrongTitle: f.release?.displayTitle)
+                                wrongTitle: f.release?.displayTitle, format: session.seenFormat(f.id))
     }
 
     /// Why a row has no Discogs match yet. Gemini usually knows exactly what a record is; it's
@@ -1466,4 +1469,5 @@ struct Correction: Identifiable {
     let query: String
     let crop: UIImage?
     let wrongTitle: String?
+    var format: String? = nil
 }

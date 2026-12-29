@@ -382,7 +382,15 @@ public enum Recommender {
         let reverseOK = distinctive.isEmpty || title.isEmpty || covered * 2 > distinctive.count || tail
         // Words that make it a different record when they're not on the cover.
         let telling: Set<String> = ["christmas", "live", "remix", "remixes", "instrumental", "karaoke", "acoustic", "unplugged"]
-        let tellingOK = resultTitle.allSatisfy { !telling.contains($0) || printed.contains($0) }
+        // A subtitle that just restates the band ("Alchemy - Dire Straits Live") doesn't need to be
+        // on the cover: a cassette spine reads "Alchemy" alone.
+        var tellingSource = resultTitle
+        if parts.count > 2, !resultArtist.isEmpty,
+           Text.coverage(resultArtist.filter { !Text.stopwords.contains($0) },
+                         in: Text.tokens(parts.dropFirst(2).joined(separator: " - "), dropStopwords: false)) >= 1 {
+            tellingSource = Text.tokens(parts[1], dropStopwords: false)
+        }
+        let tellingOK = tellingSource.allSatisfy { !telling.contains($0) || printed.contains($0) }
         return artistOK && titleOK && reverseOK && tellingOK
     }
 

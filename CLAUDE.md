@@ -52,7 +52,7 @@ What it does today:
   (docker info >/dev/null 2>&1 || (dockerd >/tmp/dockerd.log 2>&1 & sleep 10))
   docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test 2>&1 | grep -E "error:|failed|Executed [0-9]+ tests" | tail -5
   ```
-  At the time of writing: **123 tests, all passing.** Keep it that way.
+  At the time of writing: **125 tests, all passing.** Keep it that way.
 - **App code can't be compiled in the cloud container.** The GitHub Actions workflow `.github/workflows/build.yml` does it on every push, on `macos-15-intel` (arm64 runners had capacity problems). It runs the core tests, then an unsigned simulator `xcodebuild`. On failure it writes compiler errors as **check-run annotations**: one per error, plus one titled "All errors (N)".
 - **Ship loop:**
   - Commit as author `Claude <noreply@anthropic.com>` with the attribution trailers your session specifies, then `git push origin main`.
@@ -144,7 +144,7 @@ Most of these came from real photos the owner tested. **Don't loosen a rule with
 - **Reverse title check:** more than half of the hit's distinctive title words must be printed ("The Mersey Sound" isn't "Mersey Beat '62–'64").
   - **Bracketed subtitles are ignored:** "Actual Life (April 14 – December 17 2020)", "Gold (Greatest Hits)".
   - A printed title of 2+ words that **ends** the hit's title also passes ("Flower Boy" in "Scum Fuck Flower Boy").
-- **Telling words must be printed** for a hit that has them: christmas, live, remix(es), instrumental, karaoke, acoustic, unplugged. "Sing Along With Mitch" once matched the Christmas album.
+- **Telling words must be printed** for a hit that has them: christmas, live, remix(es), instrumental, karaoke, acoustic, unplugged. "Sing Along With Mitch" once matched the Christmas album. A subtitle that only restates the band ("Alchemy - Dire Straits Live") is exempt: a cassette spine reading "Alchemy" had come back "Not found".
 - **Prefer albums over 7" singles** ("Lonely Boy" picked the single).
 - **A band name with no title read only matches a self-titled album by that band.** Two Eurythmics covers (Revenge, Savage) with just the name printed both became "ShinyGrey - Why vs. Eurythmics", a remix 12" with the band in its title.
 - **Titles named from cover art are "looks like", not fact.** Gemini's `title_printed` (false when it recognised the artwork) sets `SeenItem.titleFromArt`. It named Be Yourself Tonight right and Revenge as Touch, so these rows still match and can be picks or "You have it", but show "Looks like this from the cover art. Check the spine." and a photo tag even for a single photo.
@@ -241,7 +241,7 @@ design/      App icon SVGs (neon cassette face)
   - Ownership: "You have it", "You have it, another pressing", "You have it on CD, not vinyl" (formats lower case except CD and DVD).
   - Lookups: "Not found on Discogs. Tap to search.", "Not sure what this is. Tap to name it."
   - Release screen: "Showing the CD release". Buttons: "Bought it: add to collection", "Not today: add to wantlist".
-- **"Not this one?"** under picks and named "Also in the photos" rows: a sheet shows the item cut from her photo and searches Discogs from the artist that was read; tapping the right record replaces the row and works out again whether she has it (`Recommender.corrected`, `ShelfSession.correct`). Added after a listing's Scary Monsters was named Low from its art.
+- **"Not this one?"** under picks and named "Also in the photos" rows: a sheet shows the item cut from her photo and searches Discogs from the artist that was read; tapping the right record replaces the row and works out again whether she has it (`Recommender.corrected`, `ShelfSession.correct`). Added after a listing's Scary Monsters was named Low from its art. Both this sheet and "Fix this spine" have a format choice (Any, Vinyl, CD, Tape, DVD), preset to the format Gemini saw, so a cassette search isn't buried under LPs.
 - **Result rows:** at most 2 reasons per pick; a pressing line ("VINYL · 1987 · EPC 450290 1"); a price line with a tag icon; "Read as …" only when the read differs from the match; a **Photo N** tag ("Which one" for a single photo with two copies) that opens the photo with that item outlined in pink.
 
 ---

@@ -5,6 +5,8 @@ import CatalogCore
 struct SpineFix: Identifiable {
     let id = UUID()
     let text: String
+    /// The format Gemini saw ("Cassette"), so the search starts there.
+    var format: String? = nil
 
     /// Readable version of what the phone read: no catalogue-number junk or stray symbols.
     static func clean(_ text: String) -> String {
@@ -22,6 +24,7 @@ struct SpineFixSheet: View {
     var onOpen: (ReleaseRef) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var format: String?
 
     var body: some View {
         NavigationStack {
@@ -29,7 +32,8 @@ struct SpineFixSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Fix what the phone read, then pick the right one.").font(.subheadline).foregroundStyle(.secondary)
                     SearchField(text: $query, prompt: "Artist and title")
-                    SearchResults(query: query, autoSearchDiscogs: true, onOpen: onOpen)
+                    FormatPicker(format: $format)
+                    SearchResults(query: query, format: format, autoSearchDiscogs: true, onOpen: onOpen)
                 }
                 .padding()
             }
@@ -37,7 +41,7 @@ struct SpineFixSheet: View {
             .navigationTitle("Fix this spine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .onAppear { if query.isEmpty { query = SpineFix.clean(fix.text) } }
+            .onAppear { if query.isEmpty { query = SpineFix.clean(fix.text); format = fix.format } }
         }
     }
 }
@@ -48,9 +52,11 @@ struct NotThisSheet: View {
     let query: String
     let crop: UIImage?
     let wrongTitle: String?
+    var format: String? = nil
     var onChoose: (Candidate) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var chosenFormat: String?
 
     var body: some View {
         NavigationStack {
@@ -66,7 +72,8 @@ struct NotThisSheet: View {
                         Text("Not \(wrongTitle)? Tap the one it is.").font(.subheadline).foregroundStyle(.secondary)
                     }
                     SearchField(text: $text, prompt: "Artist and title")
-                    SearchResults(query: text, autoSearchDiscogs: true, onChoose: onChoose)
+                    FormatPicker(format: $chosenFormat)
+                    SearchResults(query: text, format: chosenFormat, autoSearchDiscogs: true, onChoose: onChoose)
                 }
                 .padding()
             }
@@ -74,8 +81,21 @@ struct NotThisSheet: View {
             .navigationTitle("Which one is it?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .onAppear { if text.isEmpty { text = query } }
+            .onAppear { if text.isEmpty { text = query; chosenFormat = format } }
         }
+    }
+}
+
+/// Any, Vinyl, CD, Cassette or DVD: searching in the format in her hand.
+struct FormatPicker: View {
+    @Binding var format: String?
+    private let options: [(String, String?)] = [("Any", nil), ("Vinyl", "Vinyl"), ("CD", "CD"), ("Tape", "Cassette"), ("DVD", "DVD")]
+
+    var body: some View {
+        Picker("Format", selection: $format) {
+            ForEach(options, id: \.0) { Text($0.0).tag($0.1) }
+        }
+        .pickerStyle(.segmented)
     }
 }
 
@@ -104,6 +124,8 @@ struct SearchField: View {
 /// Her collection first (instant, offline), then Discogs on request (or automatically).
 struct SearchResults: View {
     let query: String
+    /// Only this format on Discogs ("Vinyl", "CD", "Cassette", "DVD"); nil for any.
+    var format: String? = nil
     var autoSearchDiscogs = false
     /// Set when choosing a release for something (a wrong row), rather than opening it.
     var onChoose: ((Candidate) -> Void)? = nil
@@ -118,6 +140,7 @@ struct SearchResults: View {
 
     var body: some View {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
+        let key = searchKey(trimmed)
         let local = store.index.search(trimmed, limit: 25)
         VStack(alignment: .leading, spacing: 10) {
             if onChoose != nil {
@@ -138,7 +161,7 @@ struct SearchResults: View {
             }
 
             if trimmed.count >= 2 {
-                if remoteQuery == trimmed {
+                if remoteQuery == key {
                     if !remote.isEmpty {
                         Text("On Discogs").font(.footnote.bold()).foregroundStyle(.secondary).padding(.top, 6)
                     }
@@ -163,7 +186,7 @@ struct SearchResults: View {
                 if let error { Text(error).font(.caption).foregroundStyle(.red) }
             }
         }
-        .task(id: trimmed) {
+        .task(id: key) {
             guard autoSearchDiscogs, trimmed.count >= 2 else { return }
             try? await Task.sleep(for: .milliseconds(500))      // wait for typing to pause
             if !Task.isCancelled { await searchDiscogs(trimmed) }
@@ -175,12 +198,16 @@ struct SearchResults: View {
         error = nil
         defer { searching = false }
         do {
-            remote = try await settings.discogs().searchCandidates(["q": q, "per_page": onChoose == nil ? "15" : "40"])
-            remoteQuery = q
+            var params = ["q": q, "per_page": onChoose == nil ? "15" : "40"]
+            if let format { params["format"] = format }
+            remote = try await settings.discogs().searchCandidates(params)
+            remoteQuery = searchKey(q)
         } catch {
             self.error = "Couldn't reach Discogs. Check your signal and try again."
         }
     }
+
+    private func searchKey(_ q: String) -> String { q + "|" + (format ?? "") }
 
     private func style(_ o: Ownership) -> OwnershipBadge.Style {
         switch o { case .ownExact: .owned; case .ownAlbum: .ownAlbum; case .wanted: .wanted; case .notOwned: .notOwned }

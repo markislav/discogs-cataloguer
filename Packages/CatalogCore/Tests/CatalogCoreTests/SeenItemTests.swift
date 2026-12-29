@@ -325,3 +325,20 @@ final class HonkyTonkTests: XCTestCase {
         XCTAssertEqual(q.first, "Honky Tonk Piano Time")
     }
 }
+
+/// A Savers cassette spine reading "Dire Straits Alchemy": Discogs titles it "Alchemy - Dire Straits Live".
+final class SubtitleTellingWordTests: XCTestCase {
+    private func hit(_ title: String) -> Candidate {
+        Candidate(id: 1, title: title, country: "UK", year: "1984", formats: ["Cassette", "Album"], labels: [], catnos: [], identifiers: [])
+    }
+
+    func testSubtitleRestatingTheBandIsFine() {
+        XCTAssertTrue(Recommender.plausible(hit("Dire Straits - Alchemy - Dire Straits Live"),
+                                            seen: SeenItem(artist: "Dire Straits", title: "Alchemy")))
+    }
+
+    func testOtherTellingSubtitlesStillNeedPrinting() {
+        XCTAssertFalse(Recommender.plausible(hit("Dire Straits - Alchemy - Live Remixes"),
+                                             seen: SeenItem(artist: "Dire Straits", title: "Alchemy")))
+    }
+}
